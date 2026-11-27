@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { AppConfigProvider } from "./config";
 import WaveFormWindow from "./waveFormWindow";
-import { checkError, flattenSignals } from "./parser";
+import { checkError, flattenSignals, parse2List, parse2String } from "./parser";
 
 beforeAll(() => {
   global.ResizeObserver = class {
@@ -112,4 +112,8 @@ describe("flattening", () => {
 
     expect(rows).toHaveLength(3);
   });
+});
+test("formatting preserves quoted values, label arrays, and unnamed groups", () => {
+  const signals = [[{ name: 'a"b', wave: "=.", data: ["ux(15,2)", "line\nend"] }]];
+  expect(parse2List(parse2String(signals))).toEqual(signals);
 });

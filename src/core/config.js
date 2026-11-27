@@ -20,8 +20,8 @@ export const DEFAULT_CONFIG = {
   darkMode: true,
 };
 
-export function AppConfigProvider({ children }) {
-  const [config, setConfig] = useState(DEFAULT_CONFIG)
+export function AppConfigProvider({ children, initialConfig = DEFAULT_CONFIG }) {
+  const [config, setConfig] = useState(initialConfig)
 
   const updateConfig = (updates) => {
     setConfig(prev => ({

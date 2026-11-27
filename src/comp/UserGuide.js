@@ -125,7 +125,9 @@ export default function UserGuide() {
       title: "Signal syntax",
       description:
         "Each signal is an object with name and wave string.\n• 1 / 0 — high / low levels\n• p / n — positive / negative clock pulses\n• Bus values use x and a bus key (a–z, =, etc.) with optional data labels\n• . — hold previous value\n• ~ after a space starts a complementary (inverted) copy of the wave",
-      code: `{ name: "addr", wave: "x.3.5.2.1.", data: ["A5", "3C", "2F", "1A"] }
+      code: `{ name: "addr", wave: "x.a.b.c.o.", data: ["A5", "3C", "2F", "1A"] }
+{ name: "count", wave: "(=,10)", data: "ud(1,10)" }
+{ name: "hex", wave: "(=.,3)", data: "ux(14,3)" }
 { name: "clk",  wave: "p(.,10)" }`,
       svgMarkup: busSvg,
     },

@@ -89,7 +89,7 @@ function configureHierarchy(signals, level=0)
 }
 
 
-export function standardizeSignal(signals)
+export function standardizeSignal(signals, { strict = false } = {})
 {
     var i;
     var standardSignal = [];
@@ -105,9 +105,15 @@ export function standardizeSignal(signals)
         else {
             var name = Object.keys(signals[i]).includes("name") ? signals[i].name : " ";
             var phase = Object.keys(signals[i]).includes("phase") ? parseInt(signals[i].phase) : 0;
-            var signal = Object.keys(signals[i]).includes("wave") ? expandWavePattern(signals[i].wave) : " ";
-            var data = Object.keys(signals[i]).includes("data") ? preprocessDataKey(signals[i].data) : "";
-            var lineWidth = Object.keys(signals[i]).includes("width") ? parseInt(signals[i].width) : 1;
+            var signal;
+            var data;
+            try {
+                signal = expandWavePattern(signals[i].wave, { strict }).trimEnd();
+                data = expandDataLabels(signals[i].data, { strict });
+            } catch (error) {
+                throw new Error(`Row ${i + 1} (${name}): ${error.message}`);
+            }
+            var lineWidth = parseInt(signals[i].width) || 1;
             var scale = Object.keys(signals[i]).includes("scale") && signals[i].scale !== " " && signals[i].scale !== ""?  signals[i].scale : 1;
 
             const phaseActual = isNaN(phase) ? 0 : ( phase > 10 ? 10 : (phase < -10 ? -10 : phase));
@@ -119,93 +125,107 @@ export function standardizeSignal(signals)
       return standardSignal;
 }
 
-function preprocessDataKey(input) {
-
-  // The user guide writes labels as a list, the editor writes them as one
-  // comma separated string. Both mean the same thing.
-  const source = Array.isArray(input) ? input.join(",") : String(input ?? "");
-
-  // Split only by comma (top-level)
-  const segments = source.split(",");
-
-  const finalParts = [];
-
-  segments.forEach(segment => {
-    const trimmed = segment.trim();
-
-    const expanded = expandDataPatterns(trimmed);
-
-    // expansion may return multiple comma-separated values
-    expanded.split(",").forEach(p => {
-      finalParts.push(p.trim());
-    });
-  });
-
-  return finalParts.join(",");
-}
-
-/**
- * Expands pattern of the data key depending on the code pattern.
- * First letter: u -> up-count, d -> down-count. Second letter: d -> decimal, b -> binary, h -> hexa. So, ux is upcount in hexadecimal.
- * ud(1, 4) -> 1 2 3 4. ud(1, 4, 2) -> 1 3 5 7 
- * @param {string} input Input code string in the data key of the waveform
- * @returns {string} Expanded version of the short code in the data key
- */
-function expandDataPatterns(segment) {
-
-  const pattern = /(ud|ub|ux|dd|db|dx)\(([^)]*)\)/i;
-  const match = segment.match(pattern);
-
-  // No pattern → return as-is
-  if (!match) return segment;
-
-  const mode = match[1];
-  const args = match[2];
-
-  const [startStr, countStr, stepStr] =
-    args.split(';').map(s => s.trim());
-
-  const start = parseInt(startStr);
-  const count = parseInt(countStr);
-  const step = stepStr !== undefined ? parseInt(stepStr) : 1;
-
-  const up = mode.startsWith('u');
-  const bin = mode.endsWith('b');
-  const hex = mode.endsWith('x');
-
-  const prefix = segment.slice(0, match.index);
-  const suffix = segment.slice(match.index + match[0].length);
-
-  const results = [];
-
-  for (let i = 0; i < count; i++) {
-
-    let value = up
-      ? start + i * step
-      : start - i * step;
-
-    if (bin) value = value.toString(2);
-    else if (hex) value = value.toString(16).toUpperCase();
-    else value = value.toString();
-
-    results.push(`${prefix}${value}${suffix}`);
-  }
-
-  return results.join(",");
-}
-
-/**
- * expands patterns liike (a, 3) to aaa
- * @param {string} input Input code string from the wave key of the waveform
-*/
 /** A wave longer than this cannot be read anyway, and drawing it hangs the tab. */
-const MAX_WAVE_LENGTH = 10000;
+export const MAX_WAVE_LENGTH = 10000;
+const MAX_LABEL_TEXT = 200000;
+const COUNTER = /([ud])([dboxhc])\(([^()]*)\)/i;
+const RADICES = { d: 10, c: 10, b: 2, o: 8, x: 16, h: 16 };
 
-export function expandWavePattern(input) {
-  return String(input ?? "").replace(/\(([^,]+),\s*(\d+)\)/g, (_, pattern, count) => {
-    const repeats = Math.min(parseInt(count), Math.ceil(MAX_WAVE_LENGTH / pattern.length));
-    return pattern.repeat(Math.max(0, repeats));
-  });
+function splitLabels(source) {
+  const labels = [];
+  let start = 0;
+  for (const match of source.matchAll(/\([^()]*\)|,/g)) {
+    if (match[0] !== ",") continue;
+    labels.push(source.slice(start, match.index));
+    start = match.index + 1;
+  }
+  labels.push(source.slice(start));
+  return labels;
+}
+
+/** Expands counters into one label per value. Semicolons also work in saved files. */
+export function expandDataLabels(input, { strict = false } = {}) {
+  const source = Array.isArray(input) ? input.join(",") : String(input ?? "");
+  const labels = [];
+  let remainingText = MAX_LABEL_TEXT;
+
+  for (const raw of splitLabels(source)) {
+    if (labels.length >= MAX_WAVE_LENGTH || remainingText <= 0) {
+      if (strict) throw new Error("Too many bus labels");
+      break;
+    }
+    const label = raw.trim();
+    const counter = COUNTER.exec(label);
+    if (!counter) {
+      if (strict && /[ud][dboxhc]\(/i.test(label)) throw new Error("Unclosed data counter");
+      const repeat = /^\(([^(),]+),\s*(\d+)\)$/.exec(label);
+      const value = repeat
+        ? repeat[1].repeat(Math.min(Number(repeat[2]), Math.floor(remainingText / repeat[1].length)))
+        : label;
+      if (strict && (value.length > remainingText ||
+        (repeat && Number(repeat[2]) * repeat[1].length > remainingText))) {
+        throw new Error("Bus label text is too long");
+      }
+      labels.push(value);
+      remainingText -= value.length;
+      continue;
+    }
+
+    const [, direction, base, argumentsText] = counter;
+    const args = argumentsText.split(/[,;]/).map((arg) => arg.trim());
+    const [start, count, step = 1] = args.map((arg) => arg.startsWith("-")
+      ? -Number(arg.slice(1))
+      : Number(arg.replace(/^\+/, "")));
+    const delta = direction.toLowerCase() === "u" ? step : -step;
+    const radix = RADICES[base.toLowerCase()];
+    const end = start + Math.max(0, count - 1) * delta;
+    if (args.length < 2 || args.length > 3 || !args.every((arg) => /^[+-]?(?:\d+|0[xob][0-9a-f]+)$/i.test(arg))
+      || ![start, count, step, end].every(Number.isSafeInteger) || count < 0) {
+      if (strict) throw new Error("Data counter needs an integer start, a nonnegative count, and an optional integer step");
+      labels.push(label);
+      remainingText -= label.length;
+      continue;
+    }
+
+    const prefix = label.slice(0, counter.index);
+    const suffix = label.slice(counter.index + counter[0].length);
+    const limit = Math.min(count, MAX_WAVE_LENGTH - labels.length);
+    if (strict && count > limit) throw new Error("Too many bus labels");
+    for (let i = 0; i < limit; i++) {
+      const value = (start + i * delta).toString(radix).toUpperCase();
+      const next = prefix + value + suffix;
+      if (next.length > remainingText) {
+        if (strict) throw new Error("Bus label text is too long");
+        break;
+      }
+      labels.push(next);
+      remainingText -= next.length;
+    }
+  }
+  return labels;
+}
+
+export function expandWavePattern(input, { strict = false } = {}) {
+  const source = String(input ?? "");
+  let wave = "";
+  let end = 0;
+  for (const match of source.matchAll(/\(([^(),]+),\s*(\d+)\)/g)) {
+    const [expression, pattern, count] = match;
+    wave += source.slice(end, match.index);
+    const remaining = MAX_WAVE_LENGTH - wave.length;
+    const repetitions = Number(count);
+    if (remaining < repetitions * pattern.length) {
+      if (strict) throw new Error(`Wave exceeds ${MAX_WAVE_LENGTH} characters after expansion`);
+      return (wave + pattern.repeat(Math.max(0, Math.ceil(remaining / pattern.length)))).slice(0, MAX_WAVE_LENGTH);
+    }
+    wave += pattern.repeat(repetitions);
+    end = match.index + expression.length;
+  }
+  wave += source.slice(end);
+  if (strict && wave.length > MAX_WAVE_LENGTH) {
+    throw new Error(`Wave exceeds ${MAX_WAVE_LENGTH} characters after expansion`);
+  }
+  return wave.slice(0, MAX_WAVE_LENGTH);
 }
 
 function max(a, b){ return a > b ? a : b;}

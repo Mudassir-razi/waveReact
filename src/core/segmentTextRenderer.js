@@ -15,7 +15,7 @@ let data = [];
  * @param {int} dy_ Segment height
  * @param {int} offsetY_ Signal Y offset
  * @param {int} scale_ Scale 
- * @param {string} data_ Data string to render on text
+ * @param {string[]} data_ Bus labels in display order
  */
 export function initTextRenderer(dx_, dy_, offsetY_, scale_, data_)
 {
@@ -27,7 +27,7 @@ export function initTextRenderer(dx_, dy_, offsetY_, scale_, data_)
     textOffset = 0;
     index = 0;
     scale = scale_;
-    data = data_.split(',');
+    data = data_;
 }
 
 /**

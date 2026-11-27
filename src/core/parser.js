@@ -75,7 +75,7 @@ export function parse2String(tree) {
     } else if (typeof node === "object" && node !== null) {
       for (const key of allKeys) {
         const val = node.hasOwnProperty(key)
-          ? (typeof node[key] === "string" ? `"${node[key]}"` : String(node[key]))
+          ? JSON.stringify(node[key]) ?? String(node[key])
           : '';
         valueWidths[key] = Math.max(valueWidths[key], val.length);
       }
@@ -93,11 +93,7 @@ export function parse2String(tree) {
       let val;
       if (obj.hasOwnProperty(key)) {
         const value = obj[key];
-        if (typeof value === "string") {
-          val = `"${value}"`;
-        } else {
-          val = String(value);
-        }
+        val = JSON.stringify(value) ?? String(value);
       } else {
         val = `""`; // Explicitly add a blank string in quotes
       }
@@ -112,9 +108,9 @@ export function parse2String(tree) {
   // Recursively format any node
   function formatNode(node, indent = "  ") {
     if (Array.isArray(node)) {
-      const groupName = node[0];
-      const children = node.slice(1);
-      const lines = [`${indent}["${groupName}",`];
+      const children = [...node];
+      const groupName = typeof children[0] === "string" ? JSON.stringify(children.shift()) : "";
+      const lines = [`${indent}[${groupName}${groupName && children.length ? "," : ""}`];
 
       for (let i = 0; i < children.length; i++) {
         const line = formatNode(children[i], indent + "  ");

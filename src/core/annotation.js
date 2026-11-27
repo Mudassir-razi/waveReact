@@ -13,7 +13,7 @@ function AnnotationLabel({ text, x, y, fill, fontSize, subFontSize, onDoubleClic
         fontSize={fontSize}
         fill={fill}
         fontFamily="monospace"
-        style={{ cursor: 'pointer', userSelect: 'none' }}
+        style={{ cursor: onDoubleClick ? 'pointer' : undefined, userSelect: 'none' }}
         onDoubleClick={onDoubleClick}
       >
         {text}
@@ -32,7 +32,7 @@ function AnnotationLabel({ text, x, y, fill, fontSize, subFontSize, onDoubleClic
       fontSize={fontSize}
       fill={fill}
       fontFamily="monospace"
-      style={{ cursor: 'pointer', userSelect: 'none' }}
+      style={{ cursor: onDoubleClick ? 'pointer' : undefined, userSelect: 'none' }}
       onDoubleClick={onDoubleClick}
     >
       <tspan>{base}</tspan>
@@ -197,8 +197,8 @@ export default function TimingAnnotations({
     <g
       id="timing-annotations"
       ref={groupRef}
-      tabIndex={0}
-      focusable="true"
+      tabIndex={mode ? 0 : undefined}
+      focusable={mode ? "true" : undefined}
       style={{ outline: "none" }}
       onKeyDown={handleGroupKeyDown}
       onClick={() => setSelected(null)}
@@ -224,30 +224,34 @@ export default function TimingAnnotations({
 
         return (
           <g key={idx} className="annotation">
-            <rect
-              x={x1 - hitPad}
-              y={yTop - hitPad}
-              width={hitPad * 2}
-              height={height + hitPad * 2}
-              fill="transparent"
-              onClick={(e) => handleSelectPart(idx, "left", e)}
-            />
-            <rect
-              x={x2 - hitPad}
-              y={yTop - hitPad}
-              width={hitPad * 2}
-              height={height + hitPad * 2}
-              fill="transparent"
-              onClick={(e) => handleSelectPart(idx, "right", e)}
-            />
-            <rect
-              x={Math.min(x1, x2)}
-              y={yMid - hitPad}
-              width={Math.max(1, Math.abs(x2 - x1))}
-              height={hitPad * 2}
-              fill="transparent"
-              onClick={(e) => handleSelectPart(idx, "bar", e)}
-            />
+            {mode && (
+              <>
+                <rect
+                  x={x1 - hitPad}
+                  y={yTop - hitPad}
+                  width={hitPad * 2}
+                  height={height + hitPad * 2}
+                  fill="transparent"
+                  onClick={(e) => handleSelectPart(idx, "left", e)}
+                />
+                <rect
+                  x={x2 - hitPad}
+                  y={yTop - hitPad}
+                  width={hitPad * 2}
+                  height={height + hitPad * 2}
+                  fill="transparent"
+                  onClick={(e) => handleSelectPart(idx, "right", e)}
+                />
+                <rect
+                  x={Math.min(x1, x2)}
+                  y={yMid - hitPad}
+                  width={Math.max(1, Math.abs(x2 - x1))}
+                  height={hitPad * 2}
+                  fill="transparent"
+                  onClick={(e) => handleSelectPart(idx, "bar", e)}
+                />
+              </>
+            )}
 
             <line
               x1={x1}
@@ -322,7 +326,7 @@ export default function TimingAnnotations({
                 fill={isSelected ? selectedTextColor : textColor}
                 fontSize={labelFontSize}
                 subFontSize={subFontSize}
-                onDoubleClick={() => handleDoubleClick(idx, text)}
+                onDoubleClick={mode ? () => handleDoubleClick(idx, text) : undefined}
               />
             )}
           </g>

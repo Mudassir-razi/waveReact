@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { AppConfigProvider } from "./config";
 import WaveFormWindow, { getSVGString } from "./waveFormWindow";
-import { expandWavePattern } from "./waveFormWindowManager";
+import { expandDataLabels, expandWavePattern } from "./waveFormWindowManager";
 
 beforeAll(() => {
   global.ResizeObserver = class {
@@ -45,6 +45,27 @@ describe("signal rendering", () => {
 
     expect(markup).toContain(">A5<");
     expect(markup).toContain(">3C<");
+  });
+
+  it("renders a comma-separated counter through the waveform window", () => {
+    const markup = draw([{ name: "count", wave: "(=.,10)", data: "ud(1,10)" }]);
+    for (let value = 1; value <= 10; value++) expect(markup).toContain(`>${value}<`);
+  });
+
+  it("handles counter bases, legacy separators, prefixes, and literal labels", () => {
+    expect(expandDataLabels(["begin", "0xUX(15,2)", "DO(8;2)", "ub(1,2,2)", "(A,3)", "end"]))
+      .toEqual(["begin", "0xF", "0x10", "10", "7", "1", "11", "AAA", "end"]);
+    expect(expandDataLabels("dd(-1,2,3),uc(3,1),uh(11,1),ud(0,0),last"))
+      .toEqual(["-1", "-4", "3", "B", "last"]);
+    expect(expandDataLabels("ux(-0xA;2;-2)")).toEqual(["-A", "-C"]);
+  });
+
+  it("leaves a malformed counter visible in the editor and caps enormous repeats", () => {
+    expect(expandDataLabels("ud(1,word),tail")).toEqual(["ud(1,word)", "tail"]);
+    expect(() => expandDataLabels("ud(1,word)", { strict: true })).toThrow(/Data counter/);
+    expect(expandDataLabels("ud(1,1000000000)")).toHaveLength(10000);
+    expect(expandWavePattern("(1,10000000)(0,10000000)")).toHaveLength(10000);
+    expect(() => expandWavePattern("(1,10000000)", { strict: true })).toThrow(/Wave exceeds/);
   });
 
   it("paints a trace with the colour keyword", () => {

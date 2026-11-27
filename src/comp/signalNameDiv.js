@@ -2,12 +2,12 @@
 //const baseX = 20; // Base X position for rendering
 //const indentPerLevel = 20; // Indentation per nesting level
 //const charWidth = 6; // Width of the bracket
-import { forwardRef } from "react";
+import { Fragment, forwardRef } from "react";
 import { useAppConfig } from "../core/config";
 
 
 
-const SignalNameDiv = forwardRef(({pos, signalNames, hierarchy, height, width}, ref) =>
+const SignalNameDiv = forwardRef(({pos, labelOffset = pos.y, signalNames, hierarchy, height, width}, ref) =>
 {
     const namePlateWidth = width;
     const config = useAppConfig().config;
@@ -46,45 +46,43 @@ const SignalNameDiv = forwardRef(({pos, signalNames, hierarchy, height, width}, 
                         textAnchor="end"
                         fontSize={14}
                         fontFamily="monospace"
-                        transform={`translate(${nameOffset}, ${(i+1) * (config.dy + config.offsetY) + pos.y})`}
+                        transform={`translate(${nameOffset}, ${(i+1) * (config.dy + config.offsetY) + labelOffset})`}
                     >
                         {name}
                     </text>
                     )}
                     else{
                         return (
-                            <>
+                            <Fragment key={i}>
                             <text
-                            key={i}
                             x={0}                   
                             y={0}           
                             fill={textColor}
                                 textAnchor="end"
                                 fontSize={14}
                                 fontFamily="monospace"
-                                transform={`translate(${nameOffset}, ${(i+1-diff) * (config.dy + config.offsetY) + pos.y})`}
+                                transform={`translate(${nameOffset}, ${(i+1-diff) * (config.dy + config.offsetY) + labelOffset})`}
                             >
                                 {splitName[0]}
                             </text>
                             <text
-                            key={i+2555}
                             x={0}                   
                             y={0}           
                             fill={textColor}
                                 textAnchor="end"
                                 fontSize={14}
                                 fontFamily="monospace"
-                                transform={`translate(${nameOffset}, ${(i+1+diff) * (config.dy + config.offsetY) + pos.y})`}
+                                transform={`translate(${nameOffset}, ${(i+1+diff) * (config.dy + config.offsetY) + labelOffset})`}
                             >
                                 {splitName[1]}
                             </text>
-                            </>
+                            </Fragment>
                         )
                     }
                 })}
                 {hierarchy.map((b, i) => (
 
-                    <RightBracket bracket={b} color={textColor} posy={pos.y}></RightBracket>
+                    <RightBracket key={i} bracket={b} color={textColor} posy={labelOffset} />
                 ))}
             </svg>
         );

@@ -136,7 +136,7 @@ const SignalWindow = forwardRef(({
       onMouseDown={mouseDownSVG}
       onMouseUp={mouseUpSVG}
     >
-    <DiagonalHatchPattern/>
+    <DiagonalHatchPattern stroke={darkMode ? "#ffffff" : "#535353"} />
     <Grid
       maxWaveLength={maxWaveLength}
       signalCount={signals.length}
@@ -227,6 +227,7 @@ function AllSignals({
             Rawscale={signal.scale}
             phase={signal.phase * 3}
             lineColor={color}
+            textColor={viewMode ? "white" : "black"}
           />
         );
       })
@@ -244,6 +245,7 @@ function Signal({
   Rawscale = 1,
   phase,
   lineColor,
+  textColor,
 }) {
 
   const {
@@ -429,7 +431,7 @@ function Signal({
       <text
         x={0}
         y={0}
-        fill="white"
+        fill={textColor}
         fontFamily="monospace"
         textAnchor="middle"
         pointerEvents="none"
