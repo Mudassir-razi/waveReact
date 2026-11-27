@@ -9,6 +9,7 @@ import { getCanvasFill } from "./waveGeometry";
 import {
   getHierarchy,
   getMaxLevel,
+  getMaxWaveLength,
   getMaxNameLength,
   getSignalNames,
   MAX_WAVE_LENGTH,
@@ -84,14 +85,9 @@ export function render(source, { darkMode = DEFAULT_CONFIG.darkMode } = {}) {
   });
 
   const standard = standardizeSignal(rows, { strict: true });
-  let maxWaveLength = 0;
-  let totalSegments = 0;
-  for (const row of standard) {
-    if (!row.wave) continue;
-    const segments = row.wave.trim().replace(/\s+~$/, "").length;
-    totalSegments += segments;
-    maxWaveLength = Math.max(maxWaveLength, Math.ceil(segments * Number(row.scale)));
-  }
+  let maxWaveLength = getMaxWaveLength(standard);
+  const totalSegments = standard.reduce((total, row) =>
+    total + (row.wave?.length ?? 0) * (row.differential ? 2 : 1), 0);
   if (maxWaveLength > MAX_WAVE_LENGTH || totalSegments > MAX_SEGMENTS) {
     throw new Error("The waveform is too large. Reduce the number of cycles or the scale.");
   }

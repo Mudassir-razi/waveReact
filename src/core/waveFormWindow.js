@@ -12,6 +12,7 @@ import {
   getMaxNameLength,
   standardizeSignal,
   getMaxWaveLength,
+  MAX_WAVE_LENGTH,
 } from "./waveFormWindowManager";
 import { Box } from "@mui/material";
 import { useAppConfig } from "../core/config";
@@ -118,7 +119,7 @@ export default function WaveFormWindow({
     const signalNames = getSignalNames();
     const maxLevel = getMaxLevel();
     const maxNameLength = getMaxNameLength();
-    const maxWaveLength = getMaxWaveLength(standardSignal);
+    const maxWaveLength = Math.min(MAX_WAVE_LENGTH, getMaxWaveLength(standardSignal));
 
     const nameDivWidth = (maxLevel + 1) * config.indentPerLevel + maxNameLength * config.charWidth;
     const rulerHeight  = 20;    

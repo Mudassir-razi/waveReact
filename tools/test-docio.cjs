@@ -242,6 +242,37 @@ test("mixed Markdown renders in view and preview, including malformed fences", a
   assert.equal(inserted.querySelector(".annotation tspan[baseline-shift=sub]").textContent, "VALID");
 });
 
+test("wave fences show edge arrows, decimal phase and differential labels", async (t) => {
+  const source = fence("wave", JSON.stringify([
+    { name: "p,n", wave: "P.", scale: 2, phase: 2.5, color: "o" },
+    { name: "only_primary,", wave: "10" },
+    { name: ",only_complement", wave: "hn" },
+    { name: "plain label", wave: "pn01" },
+  ]));
+  const { window, flush } = openApp(t, source);
+  const { document } = window;
+  await delay();
+  document.querySelector("#launch-open").click();
+  await delay();
+  flush();
+
+  for (const pane of ["#document-view", "#editor-preview"]) {
+    if (pane === "#editor-preview") {
+      document.querySelector("#mode-toggle").click();
+      flush();
+    }
+    const svg = svgOf(window, document.querySelector(pane).querySelector(darkWaves));
+    const labels = [...svg.querySelectorAll("svg > svg:first-of-type text")].map((node) => node.textContent);
+    assert.deepEqual(labels, ["p", "n", "only_primary", "only_complement", "plain label"]);
+    const dotted = svg.querySelectorAll('#mainLayer g[opacity="0.35"] path[stroke-dasharray="4 4"]');
+    assert.equal(dotted.length, 3);
+    assert.match(dotted[0].getAttribute("d"), /^M15\.5 /);
+    const arrows = svg.querySelectorAll('#mainLayer path[stroke-linecap="round"]');
+    assert.equal(arrows.length, 2);
+    for (const arrow of arrows) assert.equal(arrow.getAttribute("d").match(/M/g).length, 1);
+  }
+});
+
 test("comma-separated lists render static straight annotations at their WaveReact coordinates", async (t) => {
   const signals = '[{ name: "clk", wave: "p..." }]';
   const source = [
@@ -427,6 +458,9 @@ test("the offline cache installs and serves the same waveform bundle referenced 
   const dom = new JSDOM(read("index.html"), { url: origin });
   const script = dom.window.document.querySelector('script[src*="wavereact"]');
   const bundle = script.src;
+  const markdown = dom.window.document.querySelector('script[src*="markdown-renderer"]').src;
+  const workerPath = read("app.js").match(/new Worker\("([^"]+)"\)/)[1];
+  const worker = new URL(workerPath, origin).href;
   dom.window.close();
   vm.runInNewContext(read("service-worker.js"), {
     self: {
@@ -448,7 +482,7 @@ test("the offline cache installs and serves the same waveform bundle referenced 
     respondWith: (promise) => { response = promise; },
   });
   assert.equal(await response, read("vendor/wavereact.js"));
-  for (const [file, version] of [["preview-worker.js", 26], ["markdown-renderer.js", 24]]) {
-    assert.equal(responses.get(`${origin}/${file}?v=${version}`), read(file));
-  }
+  assert.equal(responses.get(worker), read("preview-worker.js"));
+  assert.equal(responses.get(markdown), read("markdown-renderer.js"));
+  assert.ok(read("preview-worker.js").includes(new URL(bundle).pathname.slice(1) + new URL(bundle).search));
 });

@@ -1,4 +1,4 @@
-import { getShapeSegment, getLineSegment, getShapeSegmentForce, initRender } from "./segmentRenderer";
+import { getShapeSegment, getLineSegment, getShapeSegmentForce, getEdgeArrow, initRender } from "./segmentRenderer";
 import { getTextSegment, initTextRenderer, getTextSegmentForce } from "./segmentTextRenderer";
 import { forwardRef, useState } from "react";
 import React, { useMemo } from "react";
@@ -8,6 +8,7 @@ import CurvedAnnotations from "./curvedAnnotation";
 import BreakNotations, { BreakMaskLayer } from "./breakNotation";
 import { useAppConfig, isDarkMode } from "../core/config";
 import { getCanvasFill } from "./waveGeometry";
+import { getPhaseOffset } from "./waveFormWindowManager";
 
 
 const div = 4;
@@ -225,7 +226,8 @@ function AllSignals({
             offsetY={config.offsetY}
             lineWidth={signal.width}
             Rawscale={signal.scale}
-            phase={signal.phase * 3}
+            phase={signal.phase}
+            differential={signal.differential}
             lineColor={color}
             textColor={viewMode ? "white" : "black"}
           />
@@ -244,157 +246,61 @@ function Signal({
   lineWidth = 1,
   Rawscale = 1,
   phase,
+  differential,
   lineColor,
   textColor,
 }) {
 
-  const {
-    points,
-    busShapes,
-    busColors,
-    texts
-  } = useMemo(() => {
-    //console.log("Using memo");
-    const parsedInt = parseFloat(Rawscale);
-    const scale = isNaN(parsedInt) ? 1 : parsedInt;
+  const { traces, busShapes, busColors, texts } = useMemo(() => {
     const waveY = idx * (dy + offsetY) + 15;
+    const cycleWidth = UnscaledDx * Rawscale;
+    const shift = getPhaseOffset(phase, cycleWidth);
+    const busShapes = [];
+    const busColors = [];
+    const texts = [];
+    const traces = [];
 
-    let points = ["", ""];
-    let texts = [];
-    let busShapes = [];
-    let busColors = [];
+    initRender(UnscaledDx, dy, div, waveY, Rawscale, lineWidth % 2 !== 0);
+    initTextRenderer(UnscaledDx, dy, waveY, Rawscale, data);
 
-    let current = wave[0];
-    let lastValid = current === "0" ? "1" : "0";
-    let complement = false;
-
-    initRender(UnscaledDx, dy, div, waveY, scale, lineWidth % 2 !== 0);
-    initTextRenderer(UnscaledDx, dy, waveY, scale, data);
-    //console.log(wave.length, texts.length, texts);
-    for (let i = 0; i < wave.length; i++) {
-      try{
-        current = wave[i];
-        //console.log(i, current);
-        //deal with complementary signal
-        if(current === ' ' && wave[i+1] === '~' && complement === false)
-        {
-          //we are at the end of true signal. not tie up the loose ends. 
-          complement = true; i = -1;
-          const lastSegment = getShapeSegmentForce();
-          const lastTextSegment = getTextSegmentForce();
-
-          if (lastSegment) {
-            busShapes.push(lastSegment);
-            busColors.push(busColorScheme[lastValid]);
-          }
-
-          if (lastTextSegment) {
-            //console.log( typeof(lastTextSegment));
-            if (Array.isArray(lastTextSegment)) {
-              texts.push(...lastTextSegment);
-            } else {
-              texts.push(lastTextSegment);
-            }
-          } 
-          continue;
+    const initialState = wave[0] === "0" ? "1" : "0";
+    for (let side = 0; side < (differential ? 2 : 1); side++) {
+      const isComplement = side === 1;
+      let last = isComplement ? getComplement(initialState) : initialState;
+      const points = [];
+      const arrows = [];
+      const addBus = (shape, label) => {
+        if (shape) {
+          busShapes.push(shape);
+          busColors.push(busColorScheme[last]);
         }
+        if (Array.isArray(label)) texts.push(...label);
+        else if (label) texts.push(label);
+      };
 
-        if(complement) current = getComplement(current);
-        
-        const dxScaled = UnscaledDx * scale;
-
-        const lastValidState =
-          Object.keys(busColorScheme).includes(lastValid)
-            ? "B"
-            : lastValid.toUpperCase();
-
-        const currentValidState =
-          Object.keys(busColorScheme).includes(current)
-            ? "B"
-            : current.toUpperCase();
-
-        const currentValidStateForText = current === "x" ? "X" : currentValidState;
-
-        //We do the normal thing if we are True signal
-        if(complement === false){
-          points[0] += getLineSegment(
-            currentValidState,
-            lastValidState,
-            i * dxScaled + phase
-          );
-
-          const shape = getShapeSegment(
-            currentValidState,
-            lastValidState,
-            i * dxScaled + phase
-          );
-
-          const textSegment = getTextSegment(
-            currentValidStateForText,
-            lastValidState,
-            i * dxScaled + phase
-          );
-
-          if (shape) {
-            busColors.push(busColorScheme[lastValid]);
-            busShapes.push(shape);
-          }
-
-          if (textSegment) {
-            //console.log(textSegment, i);
-            if (Array.isArray(textSegment)) {
-              texts.push(...textSegment);
-            } else {
-              texts.push(textSegment);
-            }
-          }
+      for (let i = 0; i < wave.length; i++) {
+        const symbol = isComplement ? getComplement(wave[i]) : wave[i];
+        const previous = getRenderState(last);
+        const current = getRenderState(symbol);
+        const x = i * cycleWidth + shift;
+        const segment = getLineSegment(current, previous, x);
+        if (segment) {
+          points.push(segment);
+          if ("PNHL".includes(symbol)) arrows.push(getEdgeArrow(current, previous, x));
         }
-        
-        //We're doing complementary signal, only lines. 
-        else{
-          points[1] += getLineSegment(
-            currentValidState,
-            lastValidState,
-            i * dxScaled + phase
-          );
+        if (!isComplement) {
+          addBus(getShapeSegment(current, previous, x),
+            getTextSegment(symbol === "x" ? "X" : current, previous, x));
         }
-
-          lastValid = current === "." ? lastValid : current;
-        }catch(err)
-        {
-          lastValid = current === "." ? lastValid : current;
-          continue;
-        }
+        if (symbol !== ".") last = symbol;
       }
 
-    // A bus is only emitted once the state that follows it closes the shape,
-    // so a wave that ends on a bus leaves the last one unfilled and unlabelled
-    // unless it is flushed here.
-    const trailingShape = getShapeSegmentForce();
-    if (trailingShape) {
-      busShapes.push(trailingShape);
-      busColors.push(busColorScheme[lastValid]);
+      // Close the last bus when no following state ends it.
+      if (!isComplement) addBus(getShapeSegmentForce(), getTextSegmentForce());
+      traces.unshift({ d: points.join(" "), arrows: arrows.filter(Boolean).join(" "), isComplement });
     }
-
-    const trailingText = getTextSegmentForce();
-    if (trailingText) {
-      if (Array.isArray(trailingText)) texts.push(...trailingText);
-      else texts.push(trailingText);
-    }
-
-    return { points, busShapes, busColors, texts };
-
-  }, [
-    wave,
-    data,
-    idx,
-    UnscaledDx,
-    dy,
-    offsetY,
-    Rawscale,
-    phase,
-    lineWidth
-  ]);
+    return { traces, busShapes, busColors, texts };
+  }, [wave, data, idx, UnscaledDx, dy, offsetY, Rawscale, phase, differential, lineWidth]);
 
   return (
     <>
@@ -410,22 +316,21 @@ function Signal({
         />
       ))}
 
-      {/* Main Signal Path */}
-      <path
-        d={points[0]}
-        stroke={lineColor}
-        fill="none"
-        strokeWidth={lineWidth}
-      />
-
-      {/* Complementary signal path */}
-      <path
-        d={points[1]}
-        stroke={lineColor}
-        fill="none"
-        strokeDasharray="4 4"
-        strokeWidth={lineWidth}
-      />
+      {traces.map(({ d, arrows, isComplement }) => d && (
+        <g key={Number(isComplement)} opacity={isComplement ? 0.35 : undefined}>
+          <path
+            d={d}
+            stroke={lineColor}
+            fill="none"
+            strokeWidth={lineWidth}
+            strokeDasharray={isComplement ? "4 4" : undefined}
+          />
+          {arrows && (
+            <path d={arrows} stroke={lineColor} fill="none" strokeWidth={1}
+              strokeLinecap="round" strokeLinejoin="round" />
+          )}
+        </g>
+      ))}
 
       {/* Text */}
       <text
@@ -473,24 +378,14 @@ function DiagonalHatchPattern({
   );
 }
 
-function getComplement(bit)
-{
-  var comp = '-';
-  switch(bit)
-  {
-    case '1': {comp = '0';break;}
-    case '0': {comp = '1';break;}
-    case 'p': {comp = 'n';break;}
-    case 'n': {comp = 'p';break;}
-    case 'h': {comp = 'l';break;}
-    case 'l': {comp = 'h';break;}
-    case 'P': {comp = 'N';break;}
-    case 'N': {comp = 'P';break;}
-    case 'H': {comp = 'L';break;}
-    case 'L': {comp = 'H';break;}
-    default : {comp = bit;break;}
-  }
-  return comp;
+function getRenderState(symbol) {
+  return Object.hasOwn(busColorScheme, symbol) ? "B" : symbol.toUpperCase();
+}
+
+const complement = { "0": "1", "1": "0", p: "n", n: "p", h: "l", l: "h", P: "N", N: "P", H: "L", L: "H" };
+
+function getComplement(symbol) {
+  return complement[symbol] ?? symbol;
 }
 
 function darkenHexColor(hex, percent) {

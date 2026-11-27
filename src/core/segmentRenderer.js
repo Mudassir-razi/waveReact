@@ -53,6 +53,30 @@ export function getLineSegment(currentState, prevState, offsetX_)
 }
 
 
+// Mark the last transition in this segment. Clock segments can also
+// contain a return to the starting level before their active edge.
+export function getEdgeArrow(currentState, prevState, x) {
+  const indices = getSegmentPointIndices(currentState, prevState);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const from = LUT[indices[i - 1]];
+    const to = LUT[indices[i]];
+    if (from.y === to.y) continue;
+    const crispOffset = crisp ? 0.5 : 0;
+    const tipX = x + (from.x + to.x) / 2 + crispOffset;
+    const tipY = (from.y + to.y) / 2 + crispOffset;
+    const length = Math.min(3, Math.abs(to.y - from.y) / 2);
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    const dx = length * (to.x - from.x) / distance;
+    const dy = length * (to.y - from.y) / distance;
+    const backX = tipX - dx;
+    const backY = tipY - dy;
+    const point = (x, y) => x.toFixed(2) + " " + y.toFixed(2);
+    return "M" + point(backX - dy * 0.6, backY + dx * 0.6)
+      + " L" + point(tipX, tipY) + " L" + point(backX + dy * 0.6, backY - dx * 0.6);
+  }
+  return "";
+}
+
 /**
  * 
  * @param {String} currentState Current signal

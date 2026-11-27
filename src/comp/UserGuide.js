@@ -124,11 +124,11 @@ export default function UserGuide() {
     {
       title: "Signal syntax",
       description:
-        "Each signal is an object with name and wave string.\n• 1 / 0 — high / low levels\n• p / n — positive / negative clock pulses\n• Bus values use x and a bus key (a–z, =, etc.) with optional data labels\n• . — hold previous value\n• ~ after a space starts a complementary (inverted) copy of the wave",
+        "Each signal is an object with name and wave strings.\n • 1 / 0 set high / low levels. p / n start positive / negative clock cycles.\n • P / N / H / L draw the same edges as their lowercase forms and add a small arrow.\n • . continues the previous state. = and the bus color keys accept data labels.\n • A comma in name draws a differential pair. Leave either name empty to hide its label.\n • phase shifts the row right in tenths of a cycle. Use 0, 5, or 10 for no shift, half a cycle, or a full cycle.",
       code: `{ name: "addr", wave: "x.a.b.c.o.", data: ["A5", "3C", "2F", "1A"] }
 { name: "count", wave: "(=,10)", data: "ud(1,10)" }
 { name: "hex", wave: "(=.,3)", data: "ux(14,3)" }
-{ name: "clk",  wave: "p(.,10)" }`,
+{ name: "clk_p,clk_n", wave: "P(.,10)", phase: 5 }`,
       svgMarkup: busSvg,
     },
     {

@@ -48,14 +48,26 @@ export function getMaxNameLength(){return maxNameLength;}
  */
 export function getMaxWaveLength(flatSignal)
 {
-    var maxLen = 0;
-    for(var i = 0;i < flatSignal.length;i++)
-    {
-        const signal = flatSignal[i];
-        if(Object.keys(signal).length === 0)continue;
-        maxLen = max(maxLen, signal.wave.length);
+    return flatSignal.reduce((maxLen, { wave, scale, phase }) => {
+        if (!wave) return maxLen;
+        return Math.max(maxLen, Math.ceil(wave.length * scale + getPhaseOffset(phase, scale)));
+    }, 0);
+}
+
+export function getPhaseOffset(phase, cycleWidth) {
+    return phase * cycleWidth / 10;
+}
+
+const LEGACY_COMPLEMENT = /[ \t]+~\s*$/;
+
+function getSignalLabels(name, wave) {
+    const separator = name.indexOf(",");
+    if (separator !== -1) return [name.slice(0, separator).trim(), name.slice(separator + 1).trim()];
+    if (LEGACY_COMPLEMENT.test(wave)) {
+        const labels = name.trim().split(/\s+/);
+        if (labels.length === 2) return labels;
     }
-    return maxLen;
+    return [name];
 }
 
 function configureHierarchy(signals, level=0)
@@ -75,13 +87,11 @@ function configureHierarchy(signals, level=0)
         }
         else if(typeof signal === 'object'){
             if(Object.keys(signal).length !== 0){
-                signalNameList.push(signal.name);
-                const splitName = signal.name.split(' ');
-                const tempMaxLen = splitName.length === 1 ? signal.name.length : max(splitName[0].length, splitName[1].length);
-                maxNameLength = max(maxNameLength, tempMaxLen);
+                const labels = getSignalLabels(signal.name, signal.wave);
+                signalNameList.push(labels);
+                maxNameLength = Math.max(maxNameLength, ...labels.map((label) => label.length));
             }
-            //if it's empty signal, just put empty space
-            else signalNameList.push(" ");
+            else signalNameList.push([]);
             
             flatLine++;
         }
@@ -104,7 +114,7 @@ export function standardizeSignal(signals, { strict = false } = {})
             } 
         else {
             var name = Object.keys(signals[i]).includes("name") ? signals[i].name : " ";
-            var phase = Object.keys(signals[i]).includes("phase") ? parseInt(signals[i].phase) : 0;
+            const phase = Number(signals[i].phase ?? 0);
             var signal;
             var data;
             try {
@@ -114,10 +124,12 @@ export function standardizeSignal(signals, { strict = false } = {})
                 throw new Error(`Row ${i + 1} (${name}): ${error.message}`);
             }
             var lineWidth = parseInt(signals[i].width) || 1;
-            var scale = Object.keys(signals[i]).includes("scale") && signals[i].scale !== " " && signals[i].scale !== ""?  signals[i].scale : 1;
-
-            const phaseActual = isNaN(phase) ? 0 : ( phase > 10 ? 10 : (phase < -10 ? -10 : phase));
-            const newSignal = {name : name, wave : signal, data : data, scale : scale, phase : phaseActual, width : lineWidth, color : signals[i].color};
+            const rawScale = parseFloat(signals[i].scale);
+            const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
+            const phaseActual = Number.isFinite(phase) ? Math.max(-10, Math.min(10, phase)) : 0;
+            const differential = name.includes(",") || LEGACY_COMPLEMENT.test(signal);
+            const newSignal = { name, wave: signal.replace(LEGACY_COMPLEMENT, ""), data, scale,
+                phase: phaseActual, width: lineWidth, color: signals[i].color, differential };
             standardSignal.push(newSignal);
         }
         

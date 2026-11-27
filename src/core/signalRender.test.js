@@ -14,16 +14,52 @@ beforeAll(() => {
   }
 });
 
-function draw(signals) {
-  render(
+function drawLive(signals) {
+  return render(
     <AppConfigProvider>
       <WaveFormWindow signals={signals} anno={[]} mode="signal" state={0} />
     </AppConfigProvider>
   );
+}
+
+function draw(signals) {
+  drawLive(signals);
   return getSVGString();
 }
 
 describe("signal rendering", () => {
+  it("adds small arrows only to explicit uppercase clock and level edges", () => {
+    const upper = drawLive([{ name: "clock", wave: "P.N.H.L.10", color: "o" }]);
+    const lower = drawLive([{ name: "clock", wave: "p.n.h.l.10", color: "o" }]);
+    const trace = (view) => view.container.querySelector("#mainLayer path[stroke='#ffca7a']");
+    const arrow = (view) => view.container.querySelector("#mainLayer path[stroke-linecap=round]");
+    expect(trace(upper).getAttribute("d")).toEqual(trace(lower).getAttribute("d"));
+    expect(arrow(upper).getAttribute("d").match(/M/g)).toHaveLength(4);
+    expect(arrow(lower)).toBeNull();
+  });
+
+  it("keeps comma pairs on one row and preserves explicitly marked legacy pairs", () => {
+    const { container } = drawLive([
+      { name: "plain label", wave: "h.l." },
+      { name: "a,b", wave: "h.l." },
+      { name: "c,", wave: "h.l." },
+      { name: ",d", wave: "h.l." },
+      { name: "old old_n", wave: "h.l. ~" },
+    ]);
+    const labels = [...container.querySelectorAll("svg:first-of-type > text")].map(({ textContent }) => textContent);
+    expect(labels).toEqual(expect.arrayContaining(["plain label", "a", "b", "c", "d", "old", "old_n"]));
+    expect(container.querySelectorAll('#mainLayer g[opacity="0.35"] path[stroke-dasharray="4 4"]')).toHaveLength(4);
+  });
+
+  it("shifts both traces by tenths of their scaled cycle width", () => {
+    const { container } = drawLive([0, 2.5, 5, 10].map((phase) => ({
+      name: "p,n", wave: "P.", scale: 2, phase, color: "o",
+    })));
+    const traces = container.querySelectorAll("#mainLayer path[stroke='#ffca7a']:not([stroke-linecap])");
+    const starts = Array.from(traces, (trace) => Number(trace.getAttribute("d").match(/^M([\d.]+) /)[1]));
+    expect(starts).toEqual([0.5, 0.5, 15.5, 15.5, 30.5, 30.5, 60.5, 60.5]);
+  });
+
   // A bus used to be emitted only when the next state closed it, so the last
   // one in a wave was drawn hollow and lost its label.
   it("fills and labels a bus that ends the wave", () => {
