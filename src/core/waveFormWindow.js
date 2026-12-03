@@ -16,10 +16,11 @@ import {
 } from "./waveFormWindowManager";
 import { Box } from "@mui/material";
 import { useAppConfig } from "../core/config";
+import { DIAGRAM_MARGIN } from "./waveGeometry";
 
 let svgRefs = { signal: null, ruler: null, name: null, darkMode: true };
 
-const EXPORT_OPTIONS = { crop: true, optimize: true };
+const EXPORT_OPTIONS = { crop: true, optimize: true, margin: DIAGRAM_MARGIN };
 
 /**
  * Builds the exportable document: cropped to the drawn waveform and rewritten
@@ -155,6 +156,9 @@ export default function WaveFormWindow({
         sx={{
             width: "100%",
             height: "100%",
+            boxSizing: "border-box",
+            paddingTop: `${DIAGRAM_MARGIN.top}px`,
+            paddingLeft: `${DIAGRAM_MARGIN.left}px`,
             display: "flex",
             overflow: "hidden",
             bgcolor:  config.darkMode ? "transparent" : "#ffffff" 

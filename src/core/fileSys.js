@@ -11,7 +11,7 @@ import {
  * @param {SVGSVGElement} rulerSvg Time ruler layer.
  * @param {SVGSVGElement} nameSvg Signal name panel layer.
  * @param {boolean} darkMode Selects the background colour.
- * @param {{crop?: boolean, optimize?: boolean, padding?: number, optimizeOptions?: object}} [exportOptions]
+ * @param {{crop?: boolean, optimize?: boolean, padding?: number, margin?: {left: number, top: number}, optimizeOptions?: object}} [exportOptions]
  *   `crop` shrinks the document to the drawn content instead of the editing
  *   canvas, `optimize` compresses the markup. Both are meant for export only;
  *   they cost a layout pass and a full tree rewrite.
@@ -29,6 +29,7 @@ export function combineAndSaveSVG(
     crop = false,
     optimize = false,
     padding = 2,
+    margin = { left: 0, top: 0 },
     optimizeOptions,
   } = exportOptions;
 
@@ -84,6 +85,14 @@ export function combineAndSaveSVG(
     }
   }
 
+  if (margin.left || margin.top) {
+    const content = document.createElementNS(SVG_NS, "g");
+    content.setAttribute("transform", `translate(${margin.left}, ${margin.top})`);
+    content.append(...combinedSvg.childNodes);
+    combinedSvg.appendChild(content);
+    combinedWidth += margin.left;
+    combinedHeight += margin.top;
+  }
   combinedSvg.setAttribute("width", combinedWidth);
   combinedSvg.setAttribute("height", combinedHeight);
   combinedSvg.setAttribute("viewBox", `0 0 ${combinedWidth} ${combinedHeight}`);

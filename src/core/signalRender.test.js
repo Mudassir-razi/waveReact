@@ -28,6 +28,17 @@ function draw(signals) {
 }
 
 describe("signal rendering", () => {
+  it("renders p/P high-first and n/N low-first", () => {
+    for (const [wave, highFirst] of [["p", true], ["P", true], ["n", false], ["N", false]]) {
+      const { container, unmount } = drawLive([{ name: "clock", wave, color: "o" }]);
+      const trace = container.querySelector("#mainLayer path[stroke='#ffca7a']");
+      const points = Array.from(trace.getAttribute("d").matchAll(/[ML]([\d.]+) ([\d.]+)/g), ([, x, y]) => [Number(x), Number(y)]);
+      const midpoint = points.findIndex((point, i) => i > 0 && point[0] > points[0][0]);
+      expect(points[midpoint][1] < points.at(-1)[1]).toBe(highFirst);
+      unmount();
+    }
+  });
+
   it("adds small arrows only to explicit uppercase clock and level edges", () => {
     const upper = drawLive([{ name: "clock", wave: "P.N.H.L.10", color: "o" }]);
     const lower = drawLive([{ name: "clock", wave: "p.n.h.l.10", color: "o" }]);
@@ -36,6 +47,14 @@ describe("signal rendering", () => {
     expect(trace(upper).getAttribute("d")).toEqual(trace(lower).getAttribute("d"));
     expect(arrow(upper).getAttribute("d").match(/M/g)).toHaveLength(4);
     expect(arrow(lower)).toBeNull();
+  });
+
+  it("points P up and N down, including where adjacent cycles share a level", () => {
+    const { container } = drawLive([{ name: "clock", wave: "PNPN", color: "o" }]);
+    const arrows = container.querySelector("#mainLayer path[stroke-linecap=round]").getAttribute("d");
+    const directions = Array.from(arrows.matchAll(/M[-\d.]+ ([-\d.]+) L[-\d.]+ ([-\d.]+)/g),
+      ([, tail, tip]) => Math.sign(Number(tip) - Number(tail)));
+    expect(directions).toEqual([-1, 1, -1, 1]);
   });
 
   it("keeps comma pairs on one row and preserves explicitly marked legacy pairs", () => {

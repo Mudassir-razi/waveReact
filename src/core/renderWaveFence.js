@@ -5,7 +5,7 @@ import { AppConfigProvider, DEFAULT_CONFIG } from "./config";
 import { TimeRuler } from "./grid";
 import { checkError, flattenSignals } from "./parser";
 import SignalWindow from "./signal";
-import { getCanvasFill } from "./waveGeometry";
+import { DIAGRAM_MARGIN, getCanvasFill, mapAnnotationY, pixelsToWindowY } from "./waveGeometry";
 import {
   getHierarchy,
   getMaxLevel,
@@ -22,33 +22,72 @@ const MAX_SEGMENTS = 100000;
 const WAVE_SYNTAX = /^(?:[01pnhlzb.=acoygrvmx]|\([01pnhlzb.=acoygrvmx]+,\s*\d+\))*(?:[ \t]+~)?[ \t]*$/i;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
-function readTimingAnnotations(list) {
+function readTimingAnnotations(list, rowCount) {
   if (!Array.isArray(list)) throw new Error("The second list must contain the timing annotations");
 
-  const { dy, offsetY } = DEFAULT_CONFIG;
+  const { dx, dy, offsetY } = DEFAULT_CONFIG;
   const maxY = (MAX_ROWS + 1) * (dy + offsetY);
   let lastCycle = 0;
   let bottom = 0;
+  let breakTargets = 0;
+  function coordinate(item, key, path, limit, required = true) {
+    const value = item[key];
+    if (!required && value === undefined) return;
+    if (!Number.isFinite(value)) throw new Error(`${path}.${key} must be a number`);
+    if (Math.abs(value) > limit) throw new Error(`${path} extends beyond the maximum waveform size`);
+    return value;
+  }
   const annotations = list.map((item, index) => {
     const path = `annotation[${index}]`;
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error(`${path} must be an object`);
     }
-    if (item.type === "curved" || typeof item.global === "boolean") {
-      throw new Error(`${path}: use a straight timing annotation`);
+    if (typeof item.global === "boolean") {
+      const { global, signalIndex } = item;
+      if (!Number.isInteger(signalIndex) || signalIndex < 0 || signalIndex >= MAX_ROWS) {
+        throw new Error(`${path}.signalIndex must be a valid row index`);
+      }
+      const timeStamp = coordinate(item, "timeStamp", path, MAX_WAVE_LENGTH);
+      breakTargets += global ? rowCount : 1;
+      if (breakTargets > MAX_SEGMENTS) throw new Error("The waveform has too many breaks.");
+      lastCycle = Math.max(lastCycle, timeStamp);
+      bottom = Math.max(bottom, (signalIndex + 1) * (dy + offsetY) + 8);
+      return { signalIndex, timeStamp, global };
     }
     const { text, start, end, head, foot } = item;
     if (typeof text !== "string") throw new Error(`${path}.text must be quoted text`);
-    for (const [key, value] of Object.entries({ start, end, head, foot })) {
-      if (!Number.isFinite(value)) throw new Error(`${path}.${key} must be a number`);
+    if (item.type === "curved") {
+      const curve = { type: "curved", text };
+      for (const key of ["x1", "x2", "cx", "h1x", "h2x"]) {
+        const x = coordinate(item, key, path, MAX_WAVE_LENGTH * dx, key === "x1" || key === "x2");
+        if (x !== undefined) {
+          curve[key] = x;
+          lastCycle = Math.max(lastCycle, x / dx);
+        }
+      }
+      for (const key of ["y1", "y2", "cy", "h1y", "h2y"]) {
+        const y = coordinate(item, key, path, maxY, key === "y1" || key === "y2");
+        if (y !== undefined) {
+          curve[key] = y;
+          bottom = Math.max(bottom, y + 24);
+        }
+      }
+      const bend = coordinate(item, "bend", path, maxY, false);
+      if (bend !== undefined) curve.bend = bend;
+      return mapAnnotationY(curve, y => pixelsToWindowY(y, DEFAULT_CONFIG));
     }
-    if (Math.max(Math.abs(start), Math.abs(end)) > MAX_WAVE_LENGTH
-      || Math.max(Math.abs(head), Math.abs(foot)) > maxY) {
-      throw new Error(`${path} extends beyond the maximum waveform size`);
-    }
+    coordinate(item, "start", path, MAX_WAVE_LENGTH);
+    coordinate(item, "end", path, MAX_WAVE_LENGTH);
+    coordinate(item, "head", path, maxY);
+    coordinate(item, "foot", path, maxY);
     lastCycle = Math.max(lastCycle, start, end);
     bottom = Math.max(bottom, head, foot);
-    return { text, start, end, head, foot };
+    // Existing DocIO wave fences specify vertical positions in SVG pixels.
+    return {
+      text, start, end,
+      head: pixelsToWindowY(head, DEFAULT_CONFIG),
+      foot: pixelsToWindowY(foot, DEFAULT_CONFIG),
+    };
   });
   return { annotations, lastCycle, bottom };
 }
@@ -94,24 +133,27 @@ export function render(source, { darkMode = DEFAULT_CONFIG.darkMode } = {}) {
 
   const hierarchy = getHierarchy(signals);
   const { dx, dy, offsetY, indentPerLevel, rulerHeight } = DEFAULT_CONFIG;
-  const { annotations, lastCycle, bottom } = readTimingAnnotations(annotation);
+  const { annotations, lastCycle, bottom } = readTimingAnnotations(annotation, standard.length);
   maxWaveLength = Math.max(maxWaveLength, Math.ceil(lastCycle));
   const nameWidth = (getMaxLevel() + 1) * indentPerLevel + Math.ceil(getMaxNameLength() * 8.5);
   const height = Math.max((standard.length + 1) * (dy + offsetY), Math.ceil(bottom) + 8);
   const traceWidth = (maxWaveLength + 2) * dx;
-  const width = nameWidth + traceWidth;
+  const width = nameWidth + traceWidth + DIAGRAM_MARGIN.left;
   const fullHeight = height + rulerHeight;
+  const svgHeight = fullHeight + DIAGRAM_MARGIN.top;
   return renderToStaticMarkup(
     <AppConfigProvider initialConfig={{ ...DEFAULT_CONFIG, darkMode }}>
-      <svg xmlns="http://www.w3.org/2000/svg" width={width} height={fullHeight}
-        viewBox={`0 0 ${width} ${fullHeight}`}>
-        <rect width={width} height={fullHeight} fill={getCanvasFill(darkMode)} />
-        <SignalNameDiv pos={{ x: 0, y: 0 }} labelOffset={rulerHeight} signalNames={getSignalNames()}
-          hierarchy={hierarchy} height={fullHeight} width={nameWidth} />
-        <g transform={`translate(${nameWidth}, 0)`}>
-          <TimeRuler maxWaveLength={maxWaveLength} />
-          <SignalWindow pos={{ x: 0, y: rulerHeight }} signals={standard} anno={annotations} maxWaveLength={maxWaveLength}
-            height={height} width={traceWidth} />
+      <svg xmlns="http://www.w3.org/2000/svg" width={width} height={svgHeight}
+        viewBox={`0 0 ${width} ${svgHeight}`}>
+        <rect width={width} height={svgHeight} fill={getCanvasFill(darkMode)} />
+        <g transform={`translate(${DIAGRAM_MARGIN.left}, ${DIAGRAM_MARGIN.top})`}>
+          <SignalNameDiv pos={{ x: 0, y: 0 }} labelOffset={rulerHeight} signalNames={getSignalNames()}
+            hierarchy={hierarchy} height={fullHeight} width={nameWidth} />
+          <g transform={`translate(${nameWidth}, 0)`}>
+            <TimeRuler maxWaveLength={maxWaveLength} />
+            <SignalWindow pos={{ x: 0, y: rulerHeight }} signals={standard} anno={annotations} maxWaveLength={maxWaveLength}
+              height={height} width={traceWidth} />
+          </g>
         </g>
       </svg>
     </AppConfigProvider>

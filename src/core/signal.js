@@ -263,7 +263,7 @@ function Signal({
     initRender(UnscaledDx, dy, div, waveY, Rawscale, lineWidth % 2 !== 0);
     initTextRenderer(UnscaledDx, dy, waveY, Rawscale, data);
 
-    const initialState = wave[0] === "0" ? "1" : "0";
+    const initialState = /^[0nN]$/.test(wave[0]) ? "1" : "0";
     for (let side = 0; side < (differential ? 2 : 1); side++) {
       const isComplement = side === 1;
       let last = isComplement ? getComplement(initialState) : initialState;
@@ -286,7 +286,10 @@ function Signal({
         const segment = getLineSegment(current, previous, x);
         if (segment) {
           points.push(segment);
-          if ("PNHL".includes(symbol)) arrows.push(getEdgeArrow(current, previous, x));
+          if ("PNHL".includes(symbol)) {
+            const direction = symbol === "P" ? -1 : symbol === "N" ? 1 : 0;
+            arrows.push(getEdgeArrow(current, previous, x, direction));
+          }
         }
         if (!isComplement) {
           addBus(getShapeSegment(current, previous, x),
@@ -379,7 +382,12 @@ function DiagonalHatchPattern({
 }
 
 function getRenderState(symbol) {
-  return Object.hasOwn(busColorScheme, symbol) ? "B" : symbol.toUpperCase();
+  if (Object.hasOwn(busColorScheme, symbol)) return "B";
+  const state = symbol.toUpperCase();
+  // Clock symbols describe the first half of a cycle.
+  if (state === "P") return "N";
+  if (state === "N") return "P";
+  return state;
 }
 
 const complement = { "0": "1", "1": "0", p: "n", n: "p", h: "l", l: "h", P: "N", N: "P", H: "L", L: "H" };

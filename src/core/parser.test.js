@@ -117,3 +117,8 @@ test("formatting preserves quoted values, label arrays, and unnamed groups", () 
   const signals = [[{ name: 'a"b', wave: "=.", data: ["ux(15,2)", "line\nend"] }]];
   expect(parse2List(parse2String(signals))).toEqual(signals);
 });
+
+test("the editor accepts JSON5 lists and rejects JavaScript expressions", () => {
+  expect(parse2List("[{ name: 'clk', wave: 'p.', /* note */ },]")).toEqual([{ name: "clk", wave: "p." }]);
+  expect(() => parse2List("[{name: 'clk', wave: 'p' + '.'}]")).toThrow();
+});

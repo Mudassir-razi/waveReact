@@ -10,6 +10,8 @@
 
 # production
 /build
+/sshKey
+/sshKey.pub
 
 # misc
 .DS_Store

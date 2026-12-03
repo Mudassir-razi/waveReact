@@ -124,7 +124,7 @@ export default function UserGuide() {
     {
       title: "Signal syntax",
       description:
-        "Each signal is an object with name and wave strings.\n • 1 / 0 set high / low levels. p / n start positive / negative clock cycles.\n • P / N / H / L draw the same edges as their lowercase forms and add a small arrow.\n • . continues the previous state. = and the bus color keys accept data labels.\n • A comma in name draws a differential pair. Leave either name empty to hide its label.\n • phase shifts the row right in tenths of a cycle. Use 0, 5, or 10 for no shift, half a cycle, or a full cycle.",
+        "Each signal is an object with name and wave strings.\n • 1 / 0 set high / low levels. p / n draw high-first / low-first clock cycles.\n • P / N / H / L draw the same edges as their lowercase forms and add a small arrow.\n • . continues the previous state. = and the bus color keys accept data labels.\n • A comma in name draws a differential pair. Leave either name empty to hide its label.\n • phase shifts the row right in tenths of a cycle. Use 0, 5, or 10 for no shift, half a cycle, or a full cycle.",
       code: `{ name: "addr", wave: "x.a.b.c.o.", data: ["A5", "3C", "2F", "1A"] }
 { name: "count", wave: "(=,10)", data: "ud(1,10)" }
 { name: "hex", wave: "(=.,3)", data: "ux(14,3)" }
@@ -142,14 +142,14 @@ Action: click or drag on waveform rows`,
     {
       title: "Timing annotations",
       description:
-        "Switch to Annotation → add (straight) or curve (Bézier). Straight: click three times — start time, end time, then label height. Curve: click three times — first endpoint, second endpoint, then the middle anchor that sets initial curvature.\n\nEdit mode: the middle anchor (circle) and two curvature handles (small dots) appear only in curve edit mode. Select any part and use arrow keys to move it (5 px per step, Shift = 1 px). Dragging a handle changes bend radius; moving the anchor repositions the curve shape. Double-click text to rename, Delete to remove.",
+        "Switch to Annotation → add (straight) or curve (Bézier). For a straight annotation, click the start, the end, and then the label height. For a curve, click both endpoints and then the middle anchor.\n\nVertical positions use Window coordinates with one decimal place. Use 0 for the top of the waveform window and 3 for the ceiling of the third signal. For example, 2.5 is halfway between the second and third signal ceilings.\n\nIn edit mode, use Up and Down to move by 0.2 rows, or hold Shift for 0.1 rows. Use Left and Right to move a curve by 5 pixels, or hold Shift for 1 pixel. Drag a curve handle to adjust the bend or drag the middle anchor to reposition the curve shape. Double-click the label to rename it, or select a curve and press Delete to remove it.",
       code: `// Straight
 {
   text: "t_ACC",
   start: 2,
   end: 5,
-  head: 20,
-  foot: 55
+  head: 0,
+  foot: 3
 }
 
 // Curved (cubic Bézier)
@@ -157,15 +157,15 @@ Action: click or drag on waveform rows`,
   text: "t_DELAY",
   type: "curved",
   x1: 120,
-  y1: 40,
+  y1: 1.8,
   x2: 280,
-  y2: 90,
+  y2: 3.3,
   cx: 200,
-  cy: 20,
+  cy: 1.2,
   h1x: 150,
-  h1y: 10,
+  h1y: 0.7,
   h2x: 250,
-  h2y: 30
+  h2y: 1.5
 }
 }`,
       svgMarkup: annotationSvg,
@@ -184,23 +184,25 @@ Action: click or drag on waveform rows`,
     {
       title: "Tabs and file format",
       description:
-        "Each tab has name, waveform, and annotation. Save writes JSON with all tabs. Opening a file replaces the current project. Double-click a tab name to rename it.",
+        "Each tab has a name, waveform, and annotations. Save writes all tabs to JSON and records the annotation coordinate system. Opening an older project converts its pixel coordinates using the default row spacing. Double-click a tab name to rename it.",
       code: `[
   {
     name: "Reset sequence",
     waveform: [ { name: "clk", wave: "p...." } ],
+    annotationY: "window",
     annotation: [
-      { text: "t_RST", start: 1, end: 3, head: 18, foot: 50 }
+      { text: "t_RST", start: 1, end: 3, head: 0.8, foot: 1.5 }
     ]
   }
 ]`,
       svgMarkup: annotationSvg,
     },
     {
-      title: "Exporting SVG and PNG",
+      title: "Copying code and exporting images",
       description:
-        "File → Save as SVG writes the combined diagram: signal names, time ruler, grid, waveforms, annotations, and breaks. Save as PNG rasterizes the same combined SVG. Export always reflects the current tab's visible content.",
-      code: `File → Save as SVG
+        "The Copy button writes a complete dockIO wave fence with the current tab’s signals and annotations. File → Save as SVG or Save as PNG exports the visible diagram.",
+      code: `Copy waveform code for dockIO
+File → Save as SVG
 File → Save as PNG`,
       svgMarkup: breakSvg,
     },

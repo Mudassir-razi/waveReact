@@ -1,3 +1,5 @@
+import JSON5 from "json5";
+
 const KEYWORDS = ["name", "data", "wave", "width", "scale", "color", "phase"];
 const TEXT_KEYWORDS = ["name", "data", "wave", "color"];
 
@@ -9,24 +11,10 @@ const TEXT_KEYWORDS = ["name", "data", "wave", "color"];
  * @returns {Object|Object[]} - The parsed object or array of objects.
  */
 export function parse2List(str) {
-  try {
-    // The editor accepts relaxed JSON (unquoted keys, trailing commas), which
-    // JSON.parse rejects, so the buffer is evaluated as an expression. The only
-    // author of this text is the person already running the page.
-    const wrapped = `(${str})`; // wrap in () to treat as expression
-    // eslint-disable-next-line no-eval
-    const result = eval(wrapped);
-
-    if (!Array.isArray(result)) {
-      throw new Error("Parsed result is not an array.");
-    }
-
-    return result;
-  } catch (err) {
-    throw err;
-  }
+  const result = JSON5.parse(str);
+  if (!Array.isArray(result)) throw new Error("Parsed result is not an array.");
+  return result;
 }
-
 
  /**
  * Formats a list of flat JSON objects to String:

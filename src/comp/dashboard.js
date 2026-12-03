@@ -9,7 +9,9 @@ import WaveformTools from "./waveformTools";
 import { getSVG, getSVGString } from "../core/waveFormWindow";
 import { serializeSvg } from "../core/svgOptimizer";
 import { openJSONFile, saveJSONFile } from "../core/fileSys";
-import { useAppConfig, isDarkMode } from "../core/config";
+import { DEFAULT_CONFIG, useAppConfig, isDarkMode } from "../core/config";
+import { mapAnnotationY, pixelsToWindowY, roundWindowY, windowYToPixels } from "../core/waveGeometry";
+import { formatDockioWaveCode } from "../core/dockioWaveCode";
 import PrefMenu from "./prefMenu";
 import DiagramErrorBoundary from "./DiagramErrorBoundary";
 
@@ -203,25 +205,24 @@ export default function Dashboard() {
         editorRef.current.setValue(parse2String(updatedSignal));
       }
       else if(dashboardMode === "annotation"){
+        const windowY = roundWindowY(pixelsToWindowY(e.y, config));
         if(annotationTool === "curve"){
           if(annoState === 0){
-            setCurveP1({ x: e.x, y: e.y });
+            setCurveP1({ x: e.x, y: windowY });
             setCurveP2(null);
             setAnnoState(1);
           } else if(annoState === 1 && curveP1){
-            setCurveP2({ x: e.x, y: e.y });
+            setCurveP2({ x: e.x, y: windowY });
             setAnnoState(2);
           } else if(annoState === 2 && curveP1 && curveP2){
             setAnnoState(0);
-            const anchorX = e.x;
-            const anchorY = e.y;
             const handles = createCurveHandles(
               curveP1.x,
-              curveP1.y,
+              windowYToPixels(curveP1.y, config),
               curveP2.x,
-              curveP2.y,
-              anchorX,
-              anchorY
+              windowYToPixels(curveP2.y, config),
+              e.x,
+              windowYToPixels(windowY, config)
             );
             const newAnnotation = {
               type: "curved",
@@ -230,9 +231,12 @@ export default function Dashboard() {
               y1: curveP1.y,
               x2: curveP2.x,
               y2: curveP2.y,
-              cx: anchorX,
-              cy: anchorY,
-              ...handles,
+              cx: e.x,
+              cy: windowY,
+              h1x: handles.h1x,
+              h1y: roundWindowY(pixelsToWindowY(handles.h1y, config)),
+              h2x: handles.h2x,
+              h2y: roundWindowY(pixelsToWindowY(handles.h2y, config)),
             };
             setCurveP1(null);
             setCurveP2(null);
@@ -247,7 +251,7 @@ export default function Dashboard() {
         }
         if(annoState === 0){
           setAnnoStart(clickNow.x);
-          setAnnoFoot(e.y);
+          setAnnoFoot(windowY);
           setAnnoState(1);
         }
         else if(annoState === 1){
@@ -260,7 +264,7 @@ export default function Dashboard() {
             text : "new annotation",
             start : annoStart,
             end : annoEnd,
-            head : e.y,
+            head : windowY,
             foot : annoFoot,
           };
           const updatedAnnotation = [...currentAnnotationData, newAnnotation];
@@ -323,7 +327,7 @@ export default function Dashboard() {
       }
       else if(dashboardMode === "annotation" || dashboardMode === "break"){
         const annotationList = parse2List(value);
-        setCurrentAnnotationData(annotationList);
+        setCurrentAnnotationData(annotationList.map((item) => mapAnnotationY(item, roundWindowY)));
       }
     }catch(err)
     {
@@ -407,7 +411,11 @@ export default function Dashboard() {
         const normalized = data.map((tab, i) => ({
           name: typeof tab?.name === "string" ? tab.name : `Tab ${i + 1}`,
           waveform: Array.isArray(tab?.waveform) ? tab.waveform : [],
-          annotation: Array.isArray(tab?.annotation) ? tab.annotation : [],
+          annotation: Array.isArray(tab?.annotation) ? tab.annotation.map((item) =>
+            mapAnnotationY(item, (y) => roundWindowY(
+              tab.annotationY === "window" ? y : pixelsToWindowY(y, DEFAULT_CONFIG)
+            ))
+          ) : [],
         }));
 
         // A file can be hand edited or written by an older version, and an
@@ -436,7 +444,7 @@ export default function Dashboard() {
     try{
     const allTabsUpdatedData = manageTabs(allTabsData, selectedTabIndex, 'mod', currentSignalData, currentAnnotationData);
     setAllTabsData(allTabsUpdatedData);
-    saveJSONFile(allTabsUpdatedData);
+    saveJSONFile(allTabsUpdatedData.map((tab) => ({ ...tab, annotationY: "window" })));
     }catch(err)
     {alert(err);}
   }
@@ -503,29 +511,36 @@ export default function Dashboard() {
     }
   }
 
-  const handleCopySvg = async () => {
+  const handleCopyWaveCode = async () => {
     try {
-      const svgString = getSVGString();
-      if (!svgString) {
-        alert("Waveform is not ready to copy yet.");
+      if (!currentSignalData.length) {
+        alert("Add a waveform before copying its code.");
         return;
       }
+      const code = formatDockioWaveCode(currentSignalData, currentAnnotationData, config.dx);
 
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(svgString);
-        return;
+        try {
+          await navigator.clipboard.writeText(code);
+          return;
+        } catch {
+          // Try text selection when the browser denies the clipboard API.
+        }
       }
 
       // Fallback for older browsers
       const textarea = document.createElement("textarea");
-      textarea.value = svgString;
+      textarea.value = code;
       textarea.setAttribute("readonly", "");
       textarea.style.position = "fixed";
       textarea.style.left = "-9999px";
       document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
+      try {
+        textarea.select();
+        if (!document.execCommand("copy")) throw new Error("Could not copy waveform code.");
+      } finally {
+        textarea.remove();
+      }
     } catch (err) {
       alert(err?.message || err);
     }
@@ -614,9 +629,9 @@ export default function Dashboard() {
             WaveReact
           </Typography>
           <IconButton
-            aria-label="Copy waveform image"
-            title="Copy waveform image"
-            onClick={handleCopySvg}
+            aria-label="Copy waveform code for dockIO"
+            title="Copy waveform code for dockIO"
+            onClick={handleCopyWaveCode}
             sx={{ color: "#e5e7eb" }}
           >
             <ContentCopyIcon />

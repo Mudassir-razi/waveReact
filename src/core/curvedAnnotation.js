@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useAppConfig } from "./config";
+import { mapAnnotationY, pixelsToWindowY, roundWindowY, windowYToPixels } from "./waveGeometry";
 
 function AnnotationLabel({ text, x, y, fill, fontSize, subFontSize, onDoubleClick }) {
   const underscore = text.indexOf("_");
@@ -260,8 +261,9 @@ export function applyCurveDrag(base, part, dx, dy) {
   return u;
 }
 
-function moveCurvePart(updated, part, key, step) {
+function moveCurvePart(updated, part, key, stepX, stepY) {
   const delta = (axis) => {
+    const step = axis === "x" ? stepX : stepY;
     if (key === `Arrow${axis === "x" ? "Left" : "Up"}`) return -step;
     if (key === `Arrow${axis === "x" ? "Right" : "Down"}`) return step;
     return 0;
@@ -396,7 +398,8 @@ export default function CurvedAnnotations({
     const ann = annotations[idx];
     if (!ann) return;
 
-    const { sourceIndex: _skip, ...raw } = ann;
+    const { sourceIndex: _skip, ...stored } = ann;
+    const raw = mapAnnotationY(stored, (y) => windowYToPixels(y, config));
     const base =
       part === "anchor" || part === "h1" || part === "h2"
         ? materializeCurveHandles(raw)
@@ -423,7 +426,8 @@ export default function CurvedAnnotations({
       const p = clientToSvgPoint(drag.svg, evt.clientX, evt.clientY);
       const dx = p.x - drag.startX;
       const dy = p.y - drag.startY;
-      onUpdate(drag.sourceIndex, applyCurveDrag(drag.base, drag.part, dx, dy));
+      const moved = applyCurveDrag(drag.base, drag.part, dx, dy);
+      onUpdate(drag.sourceIndex, mapAnnotationY(moved, (y) => roundWindowY(pixelsToWindowY(y, config))));
     };
     const handleUp = () => setDrag(null);
 
@@ -433,7 +437,7 @@ export default function CurvedAnnotations({
       document.removeEventListener("pointermove", handleMove);
       document.removeEventListener("pointerup", handleUp);
     };
-  }, [drag, onUpdate]);
+  }, [config, drag, onUpdate]);
 
   const handleGroupKeyDown = (e) => {
     if (!mode || !selected || !onUpdate) return;
@@ -444,12 +448,6 @@ export default function CurvedAnnotations({
     if (!ann) return;
 
     const { sourceIndex: _skip, ...base } = ann;
-    let updated =
-      part === "anchor" || part === "h1" || part === "h2"
-        ? materializeCurveHandles(base)
-        : { ...base };
-    const step = e.shiftKey ? 1 : 5;
-
     if (e.key === "Escape") {
       setSelected(null);
       e.preventDefault();
@@ -464,9 +462,16 @@ export default function CurvedAnnotations({
       return;
     }
 
-    if (moveCurvePart(updated, part, e.key, step)) {
+    let updated = base;
+    if (part === "anchor" || part === "h1" || part === "h2") {
+      const pixels = mapAnnotationY(base, (y) => windowYToPixels(y, config));
+      updated = mapAnnotationY(materializeCurveHandles(pixels), (y) => pixelsToWindowY(y, config));
+    }
+    const stepX = e.shiftKey ? 1 : 5;
+    const stepY = e.shiftKey ? 0.1 : 0.2;
+    if (moveCurvePart(updated, part, e.key, stepX, stepY)) {
       e.preventDefault();
-      onUpdate(ann.sourceIndex ?? index, updated);
+      onUpdate(ann.sourceIndex ?? index, mapAnnotationY(updated, roundWindowY));
     }
   };
 
@@ -480,10 +485,12 @@ export default function CurvedAnnotations({
       onKeyDown={handleGroupKeyDown}
       onClick={() => mode && setSelected(null)}
     >
-      {annotations.map((ann, idx) => {
+      {annotations.map((stored, idx) => {
+        const ann = mapAnnotationY(stored, (y) => windowYToPixels(y, config));
         const { text, x1, y1, x2, y2, cx, cy } = ann;
         const path = buildCurvePathFromAnn(ann);
         const labelPos = curvePointAtFromAnn(0.5, ann);
+        const labelY = labelPos.y < labelFontSize + 6 ? labelPos.y + labelFontSize + 2 : labelPos.y - 6;
         const handles = resolveCurveHandles(ann);
         const showAnchor = mode && hasCurveControl(cx, cy);
         const isEditing = editingIdx === idx;
@@ -634,7 +641,7 @@ export default function CurvedAnnotations({
             {isEditing ? (
               <foreignObject
                 x={labelPos.x - 60}
-                y={labelPos.y - 18}
+                y={Math.max(0, labelPos.y - 18)}
                 width={120}
                 height={30}
               >
@@ -670,7 +677,7 @@ export default function CurvedAnnotations({
               <AnnotationLabel
                 text={text}
                 x={labelPos.x}
-                y={labelPos.y - 6}
+                y={labelY}
                 fill={isSelected && mode ? selectedTextColor : textColor}
                 fontSize={labelFontSize}
                 subFontSize={subFontSize}

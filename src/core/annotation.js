@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAppConfig } from "../core/config";
+import { roundWindowY, windowYToPixels } from "./waveGeometry";
 
 function AnnotationLabel({ text, x, y, fill, fontSize, subFontSize, onDoubleClick }) {
   const underscore = text.indexOf("_");
@@ -148,7 +149,7 @@ export default function TimingAnnotations({
     let changed = false;
 
     const dxStep = e.shiftKey ? 0.1 : 1;
-    const dyStep = 5;
+    const dyStep = e.shiftKey ? 0.1 : 0.2;
 
     const stepTime = (value, dir) =>
       Math.max(0, Math.round((value + dir * dxStep) * 10) / 10);
@@ -181,8 +182,8 @@ export default function TimingAnnotations({
       }
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       const dir = e.key === "ArrowUp" ? -1 : 1;
-      updated.head = updated.head + dir * dyStep;
-      updated.foot = updated.foot + dir * dyStep;
+      updated.head = roundWindowY(updated.head + dir * dyStep);
+      updated.foot = roundWindowY(updated.foot + dir * dyStep);
       changed = true;
     }
 
@@ -209,9 +210,10 @@ export default function TimingAnnotations({
         const x1 = start * dx;
         const x2 = end * dx;
         const xMid = (x1 + x2) / 2;
-        const yHead = head;
-        const yFoot = foot;
+        const yHead = windowYToPixels(head, config);
+        const yFoot = windowYToPixels(foot, config);
         const yMid = yHead;
+        const labelY = yMid < labelFontSize + 5 ? yMid + labelFontSize + 2 : yMid - 5;
         const yTop = Math.min(yHead, yFoot);
         const height = Math.max(1, Math.abs(yFoot - yHead));
         const hitPad = 6;
@@ -295,7 +297,7 @@ export default function TimingAnnotations({
             />
 
             {isEditing ? (
-              <foreignObject x={xMid - 60} y={yMid - 15} width={120} height={30}>
+              <foreignObject x={xMid - 60} y={Math.max(0, yMid - 15)} width={120} height={30}>
                 <input
                   ref={inputRef}
                   type="text"
@@ -322,7 +324,7 @@ export default function TimingAnnotations({
               <AnnotationLabel
                 text={text}
                 x={xMid}
-                y={yMid - 5}
+                y={labelY}
                 fill={isSelected ? selectedTextColor : textColor}
                 fontSize={labelFontSize}
                 subFontSize={subFontSize}

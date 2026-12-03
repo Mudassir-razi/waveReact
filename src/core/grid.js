@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { useAppConfig } from "./config";
 import { buildCurvePath } from "./curvedAnnotation";
+import { pixelsToWindowY, roundWindowY, windowYToPixels } from "./waveGeometry";
 
 const cursorColor = "#d4d4d4";
 
@@ -126,17 +127,20 @@ export const Cursor = React.memo(function Cursor({
   if (mouseX == null) return null;
 
   if (mode === "annotation" && annotationMode === "curve") {
+    const pointY = windowYToPixels(roundWindowY(pixelsToWindowY(mouseY, config)), config);
+    const firstY = curveP1 && windowYToPixels(curveP1.y, config);
+    const secondY = curveP2 && windowYToPixels(curveP2.y, config);
     return (
       <g id="cursor-preview">
         <Pointer mouseX={mouseX} height={height} />
         {curveP1 && state === 1 && (
           <>
-            <circle cx={curveP1.x} cy={curveP1.y} r={3} fill={annoStroke} />
+            <circle cx={curveP1.x} cy={firstY} r={3} fill={annoStroke} />
             <line
               x1={curveP1.x}
-              y1={curveP1.y}
+              y1={firstY}
               x2={mouseX}
-              y2={mouseY}
+              y2={pointY}
               stroke={annoStroke}
               strokeWidth={1}
               strokeDasharray="4 4"
@@ -146,23 +150,23 @@ export const Cursor = React.memo(function Cursor({
         )}
         {curveP1 && curveP2 && state === 2 && (
           <>
-            <circle cx={curveP1.x} cy={curveP1.y} r={3} fill={annoStroke} />
-            <circle cx={curveP2.x} cy={curveP2.y} r={3} fill={annoStroke} />
+            <circle cx={curveP1.x} cy={firstY} r={3} fill={annoStroke} />
+            <circle cx={curveP2.x} cy={secondY} r={3} fill={annoStroke} />
             <path
               d={buildCurvePath(
                 curveP1.x,
-                curveP1.y,
+                firstY,
                 curveP2.x,
-                curveP2.y,
+                secondY,
                 mouseX,
-                mouseY
+                pointY
               )}
               fill="none"
               stroke={annoStroke}
               strokeWidth={1.6}
               strokeLinecap="round"
             />
-            <circle cx={mouseX} cy={mouseY} r={4} fill={annoStroke} />
+            <circle cx={mouseX} cy={pointY} r={4} fill={annoStroke} />
           </>
         )}
       </g>
@@ -174,10 +178,10 @@ export const Cursor = React.memo(function Cursor({
       <g id="cursor-preview">
         <TempAnno
           mouseX={mouseX}
-          mouseY={mouseY}
+          mouseY={windowYToPixels(roundWindowY(pixelsToWindowY(mouseY, config)), config)}
           start={start * config.dx}
           end={end * config.dx}
-          foot={foot}
+          foot={windowYToPixels(foot, config)}
           height={height}
           state={state}
           strokeColor={annoStroke}

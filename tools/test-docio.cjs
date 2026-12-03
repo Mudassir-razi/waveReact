@@ -40,7 +40,7 @@ function openApp(t, source) {
   let clock = 0;
   let timerId = -1;
   window.setTimeout = (callback, ms, ...args) => {
-    if (ms !== 5000) return setTimeout(callback, ms, ...args);
+    if (ms !== 250) return setTimeout(callback, ms, ...args);
     timers.set(--timerId, { callback, at: clock + ms });
     return timerId;
   };
@@ -177,10 +177,10 @@ function checkMixedDocument(window, article) {
     .find((code) => code.textContent.includes("module demo"));
   assert.ok(verilog?.querySelector("span"));
   assert.match(article.querySelector("code.language-text").textContent, /\[\[code\]\]/);
-  assert.equal(article.querySelectorAll("details.diagram-verilog").length, 2);
-  assert.equal(article.querySelectorAll("svg.blockio-diagram").length, 4);
-  assert.equal(article.querySelectorAll(".diagram-error").length, 5);
-  assert.match(article.textContent, /Unknown|unknown/);
+  assert.match(article.querySelector("code.language-block").textContent, /module cpu/);
+  assert.match(article.querySelector("code.language-asm").textContent, /state IDLE/);
+  assert.match(article.querySelector("code.language-circuit").textContent, /not g1/);
+  assert.equal(article.querySelectorAll(".diagram-error").length, 4);
   assert.match(article.textContent, /Row 1 \(bad\): Data counter/);
   assert.match(article.textContent, /invalid waveform or repeat syntax/);
   assert.match(article.textContent, /After the diagrams/);
@@ -192,6 +192,8 @@ test("mixed Markdown renders in view and preview, including malformed fences", a
     "# RTL",
     "",
     "Use [[clk]][[valid]], keep the literal `[[inline]]`.",
+    "",
+    "** bold with spaces **, **trailing only **, ** leading only**, **tight**, and ** `**` **.",
     "",
     "| Signal | Use |", "|---|---|", "| [[data[0]]] | Bus |", "",
     fence("wave", '[ // relaxed JSON\n { name: "count[[raw]]", wave: "(=.,3)", data: "ID-ux(15,3)", },\n]'),
@@ -217,23 +219,27 @@ test("mixed Markdown renders in view and preview, including malformed fences", a
   const article = document.querySelector("#document-view");
   checkMixedDocument(window, article);
 
-  const grid = article.querySelector(".blockio-grid-toggle");
-  grid.click();
-  assert.equal(grid.getAttribute("aria-pressed"), "true");
-  assert.equal(grid.parentElement.querySelector("svg").getAttribute("data-blockio-grid"), "on");
   document.querySelector("#mode-toggle").click();
   flush();
   const preview = document.querySelector("#editor-preview");
   checkMixedDocument(window, preview);
+  for (const pane of [article, preview]) {
+    assert.deepEqual(Array.from(pane.querySelectorAll("strong"), (node) => node.textContent), [
+      " bold with spaces ", "trailing only ", " leading only", "tight", " ** ",
+    ]);
+    assert.equal(pane.querySelector("strong code").textContent, "**");
+  }
+  assert.deepEqual(Array.from(document.querySelectorAll("#helper-banner .helper-button"), (node) => node.textContent), [
+    "Code block", "Tree", "SVG diagram", "Block", "Draw", "Wave", "Table",
+  ]);
 
   editor.setValue(fence("wave", '[{ name: "fixed", wave: "1" }]'));
-  advance(5000);
   flush();
   assert.equal(preview.querySelectorAll(darkWaves).length, 1);
   assert.equal(preview.querySelector(".diagram-error"), null);
 
   document.querySelector('[data-insert="wave"]').click();
-  advance(5000);
+  advance(250);
   flush();
   assert.match(editor.getValue(), /ud\(1,10\)/);
   assert.match(editor.getValue(), /```wave\n\[\n[\s\S]*?\n\],\n\[/);
@@ -262,7 +268,7 @@ test("wave fences show edge arrows, decimal phase and differential labels", asyn
       flush();
     }
     const svg = svgOf(window, document.querySelector(pane).querySelector(darkWaves));
-    const labels = [...svg.querySelectorAll("svg > svg:first-of-type text")].map((node) => node.textContent);
+    const labels = [...svg.querySelectorAll("svg > g > svg:first-of-type text")].map((node) => node.textContent);
     assert.deepEqual(labels, ["p", "n", "only_primary", "only_complement", "plain label"]);
     const dotted = svg.querySelectorAll('#mainLayer g[opacity="0.35"] path[stroke-dasharray="4 4"]');
     assert.equal(dotted.length, 3);
@@ -273,6 +279,12 @@ test("wave fences show edge arrows, decimal phase and differential labels", asyn
   }
 });
 
+function chooseTheme(window, value) {
+  const picker = window.document.querySelector("#theme-select");
+  picker.value = value;
+  picker.dispatchEvent(new window.Event("change"));
+}
+
 test("comma-separated lists render static straight annotations at their WaveReact coordinates", async (t) => {
   const signals = '[{ name: "clk", wave: "p..." }]';
   const source = [
@@ -282,7 +294,10 @@ test("comma-separated lists render static straight annotations at their WaveReac
       { text: "setup", start: 0, end: 2, head: 19, foot: 49 },
     ],`),
     fence("wave", `${signals}, [{ text: "bad", start: 1, end: 2, head: "35", foot: 55 }]`),
-    fence("wave", `${signals}, [{ type: "curved", text: "curve", x1: 0, y1: 1, x2: 2, y2: 3 }]`),
+    fence("wave", `${signals}, [
+      { type: "curved", text: "curve", x1: 15, y1: 18, x2: 55, y2: 31 },
+      { global: false, signalIndex: 0, timeStamp: 1.5 }
+    ]`),
     fence("wave", `${signals}, []`),
     fence("wave", `${signals}, [], []`),
     fence("wave", `${signals}, {}`),
@@ -304,14 +319,15 @@ test("comma-separated lists render static straight annotations at their WaveReac
   ]) {
     if (root === "#editor-preview") {
       document.querySelector("#mode-toggle").click();
-      document.querySelector("#theme-toggle").click();
+      chooseTheme(window, "light");
       flush();
     }
     const pane = document.querySelector(root);
     const images = pane.querySelectorAll(`img[data-wave-theme=${theme}]`);
-    assert.equal(images.length, 3);
+    assert.equal(images.length, 4);
     const svg = svgOf(window, images[0]);
     assert.equal(svg.documentElement.localName, "svg");
+    assert.equal(svg.documentElement.querySelector(":scope > g").getAttribute("transform"), "translate(12, 10)");
     assert.ok(Number(svg.querySelector("#mainLayer").getAttribute("width")) > 210);
     assert.ok(Number(svg.querySelector("#mainLayer").getAttribute("height")) > 95);
     const timing = svg.querySelector("#timing-annotations");
@@ -328,16 +344,18 @@ test("comma-separated lists render static straight annotations at their WaveReac
     assert.equal(left.getAttribute("y2"), "95");
     assert.equal(bar.getAttribute("stroke"), stroke);
     assert.match(pane.textContent, /annotation\[0\]\.head must be a number/);
-    assert.match(pane.textContent, /use a straight timing annotation/);
+    const extra = svgOf(window, images[1]);
+    assert.match(extra.querySelector(".curved-annotation path").getAttribute("d"), /^M 15 18 C/);
+    assert.ok(extra.querySelector("#break-masks rect"));
     assert.match(pane.textContent, /Provide a signal list and optionally an annotation list separated by a comma/);
     assert.match(pane.textContent, /The second list must contain the timing annotations/);
     assert.match(pane.textContent, /JSON5: invalid character/);
-    assert.equal(svgOf(window, images[1]).querySelector(".annotation"), null);
-    assert.equal(svgOf(window, images[2]).querySelector(".annotation text").textContent, "legacy");
+    assert.equal(svgOf(window, images[2]).querySelector(".annotation"), null);
+    assert.equal(svgOf(window, images[3]).querySelector(".annotation text").textContent, "legacy");
   }
 });
 
-test("preview samples changed text every five seconds and keeps both panes on the same source block", async (t) => {
+test("preview updates immediately, samples rapid edits, and keeps both panes on the same source block", async (t) => {
   const source = "# Title\r\n\r\nA short paragraph.\r\n\r\n## Target\r\n\r\nText near the edit.\r\n\r\n## Later\r\n";
   const { window, editor, advance, flush, renders } = openApp(t, source);
   const { document } = window;
@@ -372,19 +390,23 @@ test("preview samples changed text every five seconds and keeps both panes on th
   await delay(25);
 
   const baselineRenders = renders.length;
-  advance(5000);
+  advance(250);
   assert.equal(renders.length, baselineRenders);
   assert.equal(preview.querySelector("#preview-target"), heading);
 
   const offset = source.indexOf("Text near");
   editor.edit(offset, 0, "Draft ");
-  advance(4999);
-  assert.equal(renders.length, baselineRenders);
-  assert.doesNotMatch(preview.textContent, /Draft/);
-  editor.edit(offset, "Draft ".length, "Latest ");
+  assert.equal(renders.length, baselineRenders + 1);
+  flush();
+  assert.match(preview.textContent, /Draft/);
+  const draftHeading = preview.querySelector("#preview-target");
+  editor.edit(offset, "Draft ".length, "Intermediate ");
+  advance(249);
+  assert.equal(renders.length, baselineRenders + 1);
+  editor.edit(offset, "Intermediate ".length, "Latest ");
   advance(1);
   assert.match(renders.at(-1).source, /Latest/);
-  assert.equal(preview.querySelector("#preview-target"), heading);
+  assert.equal(preview.querySelector("#preview-target"), draftHeading);
   flush();
   assert.match(preview.textContent, /Latest/);
   assert.equal(preview.scrollTop, previewOffsets["#preview-target"] - 12);
@@ -394,15 +416,15 @@ test("preview samples changed text every five seconds and keeps both panes on th
   const finalHeading = preview.querySelector("#preview-target");
   editor.edit(offset, 0, "Undo me ");
   editor.edit(offset, "Undo me ".length, "");
-  advance(5000);
+  advance(250);
   flush();
-  assert.equal(renders.length, baselineRenders + 1);
+  assert.equal(renders.length, baselineRenders + 2);
   assert.equal(preview.querySelector("#preview-target"), finalHeading);
 
   editor.edit(offset, 0, "First sample ");
-  advance(5000);
+  advance(250);
   editor.edit(offset, "First sample ".length, "Newer sample ");
-  advance(5000);
+  advance(250);
   assert.match(renders.at(-1).source, /First sample/);
   flush();
   assert.doesNotMatch(preview.textContent, /First sample/);
@@ -435,13 +457,102 @@ test("document and editor preview switch waveform palettes without rendering aga
     assert.notEqual(window.getComputedStyle(dark).display, "none");
     assert.equal(window.getComputedStyle(light).display, "none");
     const before = renders.length;
-    document.querySelector("#theme-toggle").click();
+    chooseTheme(window, "sand");
     assert.equal(document.documentElement.dataset.theme, "light");
+    assert.equal(document.documentElement.dataset.palette, "sand");
     assert.equal(window.getComputedStyle(dark).display, "none");
     assert.notEqual(window.getComputedStyle(light).display, "none");
     assert.equal(renders.length, before);
-    document.querySelector("#theme-toggle").click();
+    chooseTheme(window, "forest");
+    assert.equal(document.documentElement.dataset.theme, "dark");
+    assert.equal(window.localStorage.getItem("portable-docs:theme"), "forest");
   }
+});
+
+test("explicit Markdown newlines render as line breaks without changing code or preview anchors", (t) => {
+  const source = [
+    "# Terms", "",
+    "**[[Phase]]**: first definition.",
+    "**[[Lane]]**: second definition.",
+    "**[[UI]]**: third definition.", "",
+    "The horizontal ruler is one period. \\",
+    "This is a frequency relationship.", "",
+    fence("text", "raw  text\nnext line"),
+  ].join("\r\n");
+  const { window } = openApp(t, source);
+  for (const preview of [false, true]) {
+    const pane = window.document.createElement("article");
+    pane.innerHTML = window.DocMarkdown.render(source, preview);
+    const paragraphs = pane.querySelectorAll("p");
+    assert.equal(paragraphs[0].querySelectorAll("strong > .signal-name").length, 3);
+    assert.equal(paragraphs[0].querySelectorAll("br").length, 2);
+    assert.equal(paragraphs[1].querySelectorAll("br").length, 1);
+    assert.doesNotMatch(paragraphs[1].textContent, /\\/);
+    assert.equal(pane.querySelector("pre code").textContent.trimEnd(), "raw  text\nnext line");
+  }
+});
+
+test("named BlockIO and Draw.io diagrams load from a hidden Markdown footer", async (t) => {
+  const block = { kind: "block", name: "Memory_Bus", diagram: { components: [], wires: [] }, svg: "<svg><text>--&gt;</text></svg>" };
+  const draw = { kind: "draw", name: "Memory_Bus (2)", xml: "<mxGraphModel/>", image: "data:image/svg+xml,%3Csvg%2F%3E" };
+  const markdown = ["# System", "", fence("block", "memory_bus"), fence("draw", "Memory_Bus (2)"), fence("block", "pending")].join("\n");
+  const { window, editor, flush } = openApp(t, "");
+  const { DocMarkdown, document } = window;
+  const entries = new Map([[DocMarkdown.diagramKey(block.name), block], [DocMarkdown.diagramKey(draw.name), draw]]);
+  assert.equal(DocMarkdown.uniqueDiagramName(entries, "memory_bus"), "memory_bus (3)");
+  const source = DocMarkdown.writeDocument(markdown, entries);
+  assert.match(source, /<!-- dockio-diagrams:v1/);
+  assert.doesNotMatch(source.split("<!-- dockio-diagrams:v1")[1].slice(0, -4), /--/);
+  const standardViewer = document.createElement("article");
+  standardViewer.innerHTML = new window.marked.Marked().parse(source);
+  assert.match(standardViewer.textContent, /Memory_Bus \(2\)/);
+  assert.doesNotMatch(standardViewer.textContent, /dockio-diagrams|mxGraphModel/);
+  const read = DocMarkdown.readDocument(source);
+  assert.equal(read.markdown, markdown);
+  assert.equal(read.diagrams.get("memory_bus").svg, block.svg);
+  assert.equal(read.diagrams.get("memory_bus (2)").xml, draw.xml);
+  assert.equal(DocMarkdown.diagramAt(markdown, markdown.indexOf(fence("draw", "Memory_Bus (2)"))).kind, "draw");
+  const migrated = DocMarkdown.readDocument("# Legacy\r\n\r\n" + fence("blockio-diagram", JSON.stringify(block)).replaceAll("\n", "\r\n"));
+  assert.ok(migrated.markdown.includes(DocMarkdown.diagramFence("block", "Block diagram")));
+  assert.equal(migrated.diagrams.get("block diagram").svg, block.svg);
+
+  window.showOpenFilePicker = async () => [{ getFile: async () => ({ name: "named.md", text: async () => source }) }];
+  await delay();
+  document.querySelector("#launch-open").click();
+  await delay();
+  flush();
+  assert.equal(document.querySelectorAll("#document-view figure img").length, 3);
+  document.querySelector("#mode-toggle").click();
+  flush();
+  assert.equal(editor.getValue(), markdown);
+  assert.match(document.querySelector("#editor-preview figure:last-child").textContent, /Diagram not found/);
+});
+
+test("Markdown renders inline SVG and strips active HTML in both panes", async (t) => {
+  const source = [
+    '# Preview',
+    '',
+    '<img src="missing.png" onerror="alert(1)">',
+    '<svg viewBox="0 0 20 20"><path d="M1 1L9 9" onclick="alert(1)"/></svg>',
+    '<script>alert(1)</script>',
+    '<iframe src="https://example.test"></iframe>',
+    '<a href="javascript:alert(1)">Link</a>',
+  ].join('\n');
+  const { window, flush } = openApp(t, source);
+  await delay();
+  window.document.querySelector('#launch-open').click();
+  await delay();
+  flush();
+  const verify = (pane) => {
+    assert.equal(pane.querySelector('h1').textContent, 'Preview');
+    assert.equal(pane.querySelector('svg path').getAttribute('d'), 'M1 1L9 9');
+    assert.equal(pane.querySelector('a').hasAttribute('href'), false);
+    assert.equal(pane.querySelector('script, iframe, [onerror], [onclick]'), null);
+  };
+  verify(window.document.querySelector('#document-view'));
+  window.document.querySelector('#mode-toggle').click();
+  flush();
+  verify(window.document.querySelector('#editor-preview'));
 });
 
 test("the offline cache installs and serves the same waveform bundle referenced by the page", async () => {
@@ -459,6 +570,7 @@ test("the offline cache installs and serves the same waveform bundle referenced 
   const script = dom.window.document.querySelector('script[src*="wavereact"]');
   const bundle = script.src;
   const markdown = dom.window.document.querySelector('script[src*="markdown-renderer"]').src;
+  const sanitizer = dom.window.document.querySelector('script[src*="dompurify"]').src;
   const workerPath = read("app.js").match(/new Worker\("([^"]+)"\)/)[1];
   const worker = new URL(workerPath, origin).href;
   dom.window.close();
@@ -476,6 +588,9 @@ test("the offline cache installs and serves the same waveform bundle referenced 
   let installed;
   handlers.install({ waitUntil: (promise) => { installed = promise; } });
   await installed;
+  for (const file of ["vendor/blockio/index.html?dockio", "vendor/blockio/favicon.svg", "vendor/blockio/assets/index.js", "vendor/blockio/assets/index.css"]) {
+    assert.equal(responses.get(new URL(file, origin).href), read(file.split("?")[0]));
+  }
   let response;
   handlers.fetch({
     request: { url: bundle, method: "GET" },
@@ -484,5 +599,6 @@ test("the offline cache installs and serves the same waveform bundle referenced 
   assert.equal(await response, read("vendor/wavereact.js"));
   assert.equal(responses.get(worker), read("preview-worker.js"));
   assert.equal(responses.get(markdown), read("markdown-renderer.js"));
+  assert.equal(responses.get(sanitizer), read("vendor/dompurify.min.js"));
   assert.ok(read("preview-worker.js").includes(new URL(bundle).pathname.slice(1) + new URL(bundle).search));
 });
